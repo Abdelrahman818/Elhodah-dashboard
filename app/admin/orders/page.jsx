@@ -1,25 +1,36 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Trash2, Loader2 } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { adminFetch } from "@/lib/adminFetch";
+import { useConfirmation } from "@/components/ConfirmationDialog";
 
 export default function OrdersAdmin() {
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
-  const statusOptions = ["pending", "in delivery", "completed", "cancelled"];
+  const allowedNextStatuses = {
+    pending: ["in delivery", "cancelled"],
+    "in delivery": ["completed", "cancelled"],
+    completed: [],
+    cancelled: [],
+  };
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async (pageToLoad) => {
     try {
-      const res = await adminFetch(endPoints.orders, {
+      setLoading(true);
+      const res = await adminFetch(`${endPoints.orders}?page=${pageToLoad}&limit=25`, {
         credentials: 'include',
       });
       const json = await res.json();
       if (json.successful) {
         setOrders(json.data);
+        setHasMore(json.pagination?.hasMore === true);
       } else {
         toast.error(json.msg || "فشل تحميل الطلبات");
       }
@@ -29,11 +40,11 @@ export default function OrdersAdmin() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    Promise.resolve().then(fetchOrders);
-  }, []);
+    Promise.resolve().then(() => fetchOrders(page));
+  }, [fetchOrders, page]);
 
   const handleStatusChange = async (id, newStatus) => {
     try {
@@ -46,17 +57,28 @@ export default function OrdersAdmin() {
       const json = await res.json();
       if (json.successful) {
         toast.success("تم تحديث الحالة");
-        setOrders(orders.map(o => o._id === id ? { ...o, orderStatus: newStatus } : o));
+        setOrders((current) => current.map((order) => (
+          order._id === id ? { ...order, orderStatus: newStatus } : order
+        )));
       } else {
         toast.error(json.msg || "فشل التحديث");
+        await fetchOrders(page);
       }
     } catch (err) {
       toast.error("حدث خطأ");
+      await fetchOrders(page);
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("هل أنت متأكد من حذف هذا الطلب؟")) return;
+    const confirmed = await requestConfirmation({
+      title: "تأكيد حذف الطلب",
+      message: "هل أنت متأكد من حذف هذا الطلب؟",
+      confirmLabel: "حذف",
+      cancelLabel: "إلغاء",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     try {
       const res = await adminFetch(`${endPoints.orders}/${id}`, {
         method: 'DELETE',
@@ -65,7 +87,11 @@ export default function OrdersAdmin() {
       const json = await res.json();
       if (json.successful) {
         toast.success("تم حذف الطلب");
-        setOrders(orders.filter(o => o._id !== id));
+        if (orders.length === 1 && page > 1) {
+          setPage((current) => current - 1);
+        } else {
+          setOrders((current) => current.filter((order) => order._id !== id));
+        }
       } else {
         toast.error(json.msg || "فشل الحذف");
       }
@@ -132,7 +158,7 @@ export default function OrdersAdmin() {
                       onChange={(e) => handleStatusChange(order._id, e.target.value)}
                       className={`border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white ${statusColor(order.orderStatus)}`}
                     >
-                      {statusOptions.map((status) => (
+                      {[order.orderStatus, ...(allowedNextStatuses[order.orderStatus] || [])].map((status) => (
                         <option key={status} value={status}>
                           {status}
                         </option>
@@ -162,7 +188,29 @@ export default function OrdersAdmin() {
             </tbody>
           </table>
         )}
+        {!loading && (
+          <div className="mt-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page === 1}
+              className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              السابق
+            </button>
+            <span>الصفحة {page}</span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => current + 1)}
+              disabled={!hasMore}
+              className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              التالي
+            </button>
+          </div>
+        )}
       </div>
+      {confirmationDialog}
     </>
   );
 }

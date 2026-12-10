@@ -4,10 +4,12 @@ import { useState, useEffect } from "react";
 import { Trash2, Edit, Plus, Upload, X } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
-import { getImageUrl } from "@/lib/imageUrl";
+import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
 import { adminFetch } from "@/lib/adminFetch";
+import { useConfirmation } from "@/components/ConfirmationDialog";
 
 export default function CategoriesAdmin() {
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -151,7 +153,14 @@ export default function CategoriesAdmin() {
 
   // Delete Category
   const handleDelete = async (id) => {
-    if (!confirm("Are you sure you want to delete this category?")) return;
+    const confirmed = await requestConfirmation({
+      title: "Delete category?",
+      message: "Are you sure you want to delete this category?",
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      variant: "danger",
+    });
+    if (!confirmed) return;
 
     try {
       const res = await adminFetch(endPoints.categories(`/${id}`), {
@@ -250,9 +259,10 @@ export default function CategoriesAdmin() {
                     <div className="flex flex-col gap-2">
                       <div className="relative w-16 h-16">
                         <img
-                          src={editingImagePreview || (cat.imgUrl ? getImageUrl(cat.imgUrl, 96) : "/placeholder.png")}
+                          src={editingImagePreview || getImageUrl(cat.imgUrl, 96) || CATALOG_IMAGE_FALLBACK}
                           alt={cat.name}
                           className="w-16 h-16 object-cover rounded-lg border"
+                          onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
                         />
                       </div>
                       <input
@@ -271,10 +281,10 @@ export default function CategoriesAdmin() {
                     </div>
                   ) : (
                     <img
-                      src={cat.imgUrl ? getImageUrl(cat.imgUrl, 96) : "/placeholder.png"}
+                      src={getImageUrl(cat.imgUrl, 96) || CATALOG_IMAGE_FALLBACK}
                       alt={cat.name}
                       className="w-12 h-12 object-cover rounded-lg border"
-                      onError={(e) => { e.target.src = "https://placehold.co/100x100?text=No+Image" }}
+                      onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
                     />
                   )}
                 </td>
@@ -345,6 +355,7 @@ export default function CategoriesAdmin() {
           </tbody>
         </table>
       </div>
+      {confirmationDialog}
     </>
   );
 }

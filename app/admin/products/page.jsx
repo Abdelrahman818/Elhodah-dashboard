@@ -1,17 +1,21 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { Trash2, Edit, Plus, Upload, X } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
-import { getImageUrl } from "@/lib/imageUrl";
+import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
 import { adminFetch } from "@/lib/adminFetch";
+import { useConfirmation } from "@/components/ConfirmationDialog";
 
 export default function ProductsAdmin() {
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
   const [newProduct, setNewProduct] = useState({
     title: "",
@@ -33,10 +37,11 @@ export default function ProductsAdmin() {
   const [replacementImageIndex, setReplacementImageIndex] = useState(null);
 
   // Fetch products and categories
-  const fetchData = async () => {
+  const fetchData = useCallback(async (pageToLoad) => {
     try {
+      setLoading(true);
       const [productsRes, categoriesRes] = await Promise.all([
-        adminFetch(endPoints.products),
+        adminFetch(`${endPoints.products}?page=${pageToLoad}&limit=25`),
         adminFetch(endPoints.categories())
       ]);
 
@@ -45,6 +50,7 @@ export default function ProductsAdmin() {
 
       if (productsJson.successful) {
         setProducts(productsJson.data);
+        setHasMore(productsJson.pagination?.hasMore === true);
       }
       if (categoriesJson.successful) {
         setCategories(categoriesJson.data);
@@ -55,11 +61,11 @@ export default function ProductsAdmin() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    Promise.resolve().then(fetchData);
-  }, []);
+    Promise.resolve().then(() => fetchData(page));
+  }, [fetchData, page]);
 
   // Handle Image Selection
   const handleImageChange = (e, isEditing = false) => {
@@ -106,7 +112,14 @@ export default function ProductsAdmin() {
   };
 
   const handleDeleteImage = async (productId, index) => {
-    if (!confirm("Are you sure you want to delete this product image?")) return;
+    const confirmed = await requestConfirmation({
+      title: "Delete product image?",
+      message: "Are you sure you want to delete this product image?",
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      variant: "danger",
+    });
+    if (!confirmed) return;
 
     try {
       const response = await adminFetch(`${endPoints.products}/${productId}/images/${index}`, {
@@ -186,7 +199,7 @@ export default function ProductsAdmin() {
         });
         setNewImages([]);
         setNewImagesPreview([]);
-        fetchData(); // Refresh list
+        fetchData(page);
         toast.success("Product added successfully");
       } else {
         toast.error(json.msg || "Failed to add product");
@@ -257,7 +270,7 @@ export default function ProductsAdmin() {
 
       if (json.successful) {
         handleCancelEdit();
-        fetchData(); // Refresh list
+        fetchData(page);
         toast.success(json.cleanupPending
           ? "Product updated; Cloudinary cleanup is pending"
           : "Product updated successfully");
@@ -272,7 +285,14 @@ export default function ProductsAdmin() {
 
   // Delete Product
   const handleDelete = async (id) => {
-    if (!confirm("Are you sure you want to delete this product?")) return;
+    const confirmed = await requestConfirmation({
+      title: "Delete product?",
+      message: "Are you sure you want to delete this product?",
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      variant: "danger",
+    });
+    if (!confirmed) return;
 
     try {
       const res = await adminFetch(endPoints.products + `/${id}`, {
@@ -283,7 +303,11 @@ export default function ProductsAdmin() {
       const json = await res.json();
 
       if (json.successful) {
-        setProducts(products.filter((p) => p._id !== id));
+        if (products.length === 1 && page > 1) {
+          setPage((current) => current - 1);
+        } else {
+          setProducts((current) => current.filter((product) => product._id !== id));
+        }
         toast.success(json.cleanupPending
           ? "Product deleted; Cloudinary cleanup is pending"
           : "Product deleted successfully");
@@ -430,10 +454,10 @@ export default function ProductsAdmin() {
                 <td className="py-2 px-4">
                   {prod.images && prod.images.length > 0 ? (
                     <img
-                      src={getImageUrl(prod.images[0], 96)}
+                      src={getImageUrl(prod.images[0], 96) || CATALOG_IMAGE_FALLBACK}
                       alt={prod.title}
                       className="w-12 h-12 object-cover rounded-lg border"
-                      onError={(e) => { e.target.src = "https://placehold.co/100x100?text=No+Image" }}
+                      onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
                     />
                   ) : (
                     <div className="w-12 h-12 bg-gray-200 rounded-lg flex items-center justify-center text-xs text-gray-500">No Img</div>
@@ -527,9 +551,10 @@ export default function ProductsAdmin() {
                               {editingProduct.images.map((image, index) => (
                                 <div key={`${image}-${index}`} className="flex flex-col items-center gap-1 shrink-0">
                                   <img
-                                    src={getImageUrl(image, 96)}
+                                    src={getImageUrl(image, 96) || CATALOG_IMAGE_FALLBACK}
                                     alt={`${editingProduct.title} ${index + 1}`}
                                     className="w-12 h-12 object-cover rounded border"
+                                    onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
                                   />
                                   <label className="text-[10px] text-emerald-700 cursor-pointer">
                                     {replacementImageIndex === index ? "جاهز للاستبدال" : "استبدال"}
@@ -582,7 +607,27 @@ export default function ProductsAdmin() {
             )}
           </tbody>
         </table>
+        <div className="mt-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            disabled={page === 1 || loading}
+            className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            السابق
+          </button>
+          <span>الصفحة {page}</span>
+          <button
+            type="button"
+            onClick={() => setPage((current) => current + 1)}
+            disabled={!hasMore || loading}
+            className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            التالي
+          </button>
+        </div>
       </div>
+      {confirmationDialog}
     </>
   );
 }

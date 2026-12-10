@@ -25,7 +25,7 @@ export default function AdminLayout({ children }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [checkingAdmin, setCheckingAdmin] = useState(true);
   const router = useRouter();
-  const { user, isLoggedIn, logout, firebaseToken, loading: userLoading } = useUser();
+  const { user, isLoggedIn, logout, accessToken, loading: userLoading } = useUser();
 
   useEffect(() => {
     const checkAdminAccess = async () => {
@@ -61,7 +61,7 @@ export default function AdminLayout({ children }) {
     };
 
     checkAdminAccess();
-  }, [firebaseToken, isLoggedIn, userLoading, router, logout]);
+  }, [accessToken, isLoggedIn, userLoading, router, logout]);
 
   const handleLogout = async () => {
     await logout();
@@ -74,6 +74,7 @@ export default function AdminLayout({ children }) {
     { name: "Products", icon: <Box />, href: "/admin/products" },
     { name: "Contact", icon: <Mail />, href: "/admin/contacts" },
     { name: "Orders", icon: <ShoppingCart />, href: "/admin/orders" },
+    { name: "Shipping fees", icon: <Settings />, href: "/admin/shipping-rates" },
     { name: "Users", icon: <Users />, href: "/admin/users" },
     { name: "Home", icon: <HomeIcon />, href: "https://elhoda.com" },
     { name: "Logout", icon: <LogOutIcon />, action: handleLogout },

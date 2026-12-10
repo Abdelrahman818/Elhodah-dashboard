@@ -1,26 +1,32 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Trash2, Edit, User, Loader2 } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { adminFetch } from "@/lib/adminFetch";
+import { useConfirmation } from "@/components/ConfirmationDialog";
 
 export default function UsersAdmin() {
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
-  const [editingUser, setEditingUser] = useState({ name: "", email: "", isAdmin: false });
+  const [editingUser, setEditingUser] = useState({ name: "", email: "" });
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async (pageToLoad) => {
     try {
-      const res = await adminFetch(endPoints.users, {
+      setLoading(true);
+      const res = await adminFetch(`${endPoints.users}?page=${pageToLoad}&limit=25`, {
         credentials: 'include',
       });
       const json = await res.json();
       if (json.successful) {
         setUsers(json.data);
+        setHasMore(json.pagination?.hasMore === true);
       } else {
         toast.error(json.msg || "فشل تحميل المستخدمين");
       }
@@ -30,19 +36,52 @@ export default function UsersAdmin() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    Promise.resolve().then(fetchUsers);
-  }, []);
+    Promise.resolve().then(() => fetchUsers(page));
+  }, [fetchUsers, page]);
 
   const handleEdit = (user) => {
     setEditingId(user._id);
     setEditingUser({
       name: user.name,
       email: user.email,
-      isAdmin: user.isAdmin
     });
+  };
+
+  const handleRoleChange = async (user, isAdmin) => {
+    const roleName = isAdmin ? "Admin" : "User";
+    const confirmed = await requestConfirmation({
+      title: "تأكيد تغيير الصلاحية",
+      message: `هل تريد تغيير صلاحية هذا المستخدم إلى ${roleName}؟`,
+      confirmLabel: "تأكيد",
+      cancelLabel: "إلغاء",
+    });
+    if (!confirmed) return;
+
+    try {
+      const res = await adminFetch(`${endPoints.users}/${user._id}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ isAdmin }),
+      });
+      const json = await res.json();
+      if (!json.successful) {
+        toast.error(json.msg || "فشل تحديث الصلاحية");
+        await fetchUsers(page);
+        return;
+      }
+
+      setUsers((current) => current.map((item) => (
+        item._id === user._id ? { ...item, isAdmin: json.data.isAdmin } : item
+      )));
+      toast.success("تم تحديث الصلاحية وتسجيل التغيير");
+    } catch (err) {
+      toast.error("تعذر تحديث الصلاحية. أعد تحميل القائمة للتحقق من الحالة.");
+      await fetchUsers(page);
+    }
   };
 
   const handleUpdate = async () => {
@@ -51,12 +90,17 @@ export default function UsersAdmin() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(editingUser),
+        body: JSON.stringify({
+          name: editingUser.name,
+          email: editingUser.email,
+        }),
       });
       const json = await res.json();
       if (json.successful) {
         toast.success("تم تحديث بيانات المستخدم");
-        setUsers(users.map((u) => (u._id === editingId ? { ...u, ...editingUser } : u)));
+        setUsers((current) => current.map((u) => (
+          u._id === editingId ? { ...u, ...editingUser } : u
+        )));
         setEditingId(null);
       } else {
         toast.error(json.msg || "فشل التحديث");
@@ -67,7 +111,14 @@ export default function UsersAdmin() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("هل أنت متأكد من حذف هذا المستخدم؟")) return;
+    const confirmed = await requestConfirmation({
+      title: "تأكيد حذف المستخدم",
+      message: "هل أنت متأكد من حذف هذا المستخدم؟",
+      confirmLabel: "حذف",
+      cancelLabel: "إلغاء",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     try {
       const res = await adminFetch(`${endPoints.users}/${id}`, {
         method: 'DELETE',
@@ -76,7 +127,11 @@ export default function UsersAdmin() {
       const json = await res.json();
       if (json.successful) {
         toast.success("تم حذف المستخدم");
-        setUsers(users.filter((u) => u._id !== id));
+        if (users.length === 1 && page > 1) {
+          setPage((current) => current - 1);
+        } else {
+          setUsers((current) => current.filter((u) => u._id !== id));
+        }
       } else {
         toast.error(json.msg || "فشل الحذف");
       }
@@ -137,20 +192,15 @@ export default function UsersAdmin() {
                     )}
                   </td>
                   <td className="py-2 px-4">
-                    {editingId === user._id ? (
-                      <select
-                        value={editingUser.isAdmin ? "Admin" : "User"}
-                        onChange={(e) =>
-                          setEditingUser({ ...editingUser, isAdmin: e.target.value === "Admin" })
-                        }
-                        className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                      >
-                        <option value="User">User</option>
-                        <option value="Admin">Admin</option>
-                      </select>
-                    ) : (
-                      user.isAdmin ? "Admin" : "User"
-                    )}
+                    <select
+                      aria-label={`صلاحية ${user.name || user.email}`}
+                      value={user.isAdmin ? "Admin" : "User"}
+                      onChange={(event) => handleRoleChange(user, event.target.value === "Admin")}
+                      className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
+                    >
+                      <option value="User">User</option>
+                      <option value="Admin">Admin</option>
+                    </select>
                   </td>
                   <td className="py-2 px-4">
                     <div className="flex gap-2">
@@ -199,7 +249,29 @@ export default function UsersAdmin() {
             </tbody>
           </table>
         )}
+        {!loading && (
+          <div className="mt-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page === 1}
+              className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              السابق
+            </button>
+            <span>الصفحة {page}</span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => current + 1)}
+              disabled={!hasMore}
+              className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              التالي
+            </button>
+          </div>
+        )}
       </div>
+      {confirmationDialog}
     </>
   );
 }

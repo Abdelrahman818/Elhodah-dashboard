@@ -7,7 +7,7 @@ import { useUser } from "@/context/UserContext";
 import { adminFetch } from "@/lib/adminFetch";
 
 export default function AdminDashboard() {
-  const { firebaseToken } = useUser();
+  const { accessToken } = useUser();
   const [stats, setStats] = useState([]);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -55,7 +55,7 @@ export default function AdminDashboard() {
     };
 
     fetchDashboard();
-  }, [firebaseToken]);
+  }, [accessToken]);
 
   if (loading) {
     return <p className="text-center mt-10">Loading...</p>;

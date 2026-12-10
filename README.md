@@ -5,27 +5,28 @@ existing shared API; it does not connect directly to MongoDB or Cloudinary.
 
 ## Local setup
 
-1. Copy `.env.example` to `.env.local`.
-2. Set `NEXT_PUBLIC_BASE_API_URL` to the shared API origin (without `/api`).
-3. Set the six `NEXT_PUBLIC_FIREBASE_*` values from the Firebase web app
-   configuration. These are browser client settings, not service-account
-   credentials.
-4. Install dependencies with `npm install`, then use `npm run dev`.
+1. Create `.env.local` and set `NEXT_PUBLIC_API_URL` to the shared API origin
+   (without `/api`). `NEXT_PUBLIC_BASE_API_URL` remains supported for existing
+   deployments.
+2. Install dependencies with `npm install`, then use `npm run dev`.
 
-Configure `dashboard.elhoda.com` as an authorized Firebase Authentication
-domain and add its exact HTTPS origin to the API's `FRONTEND_URL` allowlist.
-The API must continue validating Firebase tokens and admin roles on every
-protected operation. Never put Firebase Admin credentials, MongoDB credentials,
-Cloudinary secrets, or API signing secrets in this project.
+The dashboard signs in through the API using an API-managed email/password
+account. The API returns a short-lived bearer token, verifies it locally on
+protected requests, and checks the account's MongoDB admin role. Add the exact
+HTTPS dashboard origin to the API's `FRONTEND_URL` allowlist. Never put MongoDB
+credentials, Cloudinary secrets, or the API signing secret in this project.
+
+For the initial administrator, set `INITIAL_ADMIN_EMAIL` and
+`INITIAL_ADMIN_PASSWORD` in the API `.env` (the username is an email address).
+On first login, the API creates that admin account only if no other admin is
+registered. Once another admin exists, the configured credentials are
+rejected; sign in with the other admin's account. A customer account with the
+configured email is never promoted automatically. Keep the credentials
+private and use a unique password of at least 12 characters.
 
 The `/admin/contacts` page is currently a UI-only stub; it is not yet connected
 to the API's protected contact-management endpoints.
 
-`npm audit` currently reports a high-severity `braces` advisory in the
-development-only lint dependency chain (`eslint-config-next` ->
-`@next/eslint-plugin-next` -> `fast-glob` -> `micromatch` -> `braces`). The
-installed `braces@3.0.3` is the newest version available from the configured
-registry and remains within the advisory's affected range. The audit tool's
-suggested automatic fix downgrades `eslint-config-next` to 14.x, which is
-incompatible with this Next.js 16 app; do not apply that forced downgrade.
-Production dependencies currently pass `npm audit --omit=dev`.
+The dashboard uses Next.js 16.5.0 and `eslint-config-next` 16.5.0. As of
+2026-12-06, both `npm audit` and `npm audit --omit=dev` report zero
+vulnerabilities. Re-run the audits when dependencies change and before release.
