@@ -6,6 +6,7 @@ export const BASE_API_URL = (
 
 export const endPoints = {
   login: `${BASE_API_URL}/api/auth/login`,
+  adminFirebase: `${BASE_API_URL}/api/auth/firebase/admin`,
   getRole: `${BASE_API_URL}/api/auth/getRole`,
   getCurrentUser: `${BASE_API_URL}/api/auth/getCurrentUser`,
   logout: `${BASE_API_URL}/api/auth/logout`,
