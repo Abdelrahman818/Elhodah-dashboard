@@ -21,10 +21,10 @@ signing secret in this project.
 
 For the initial administrator, set `INITIAL_ADMIN_EMAIL` and
 `INITIAL_ADMIN_PASSWORD` in the API `.env` (the username is an email address).
-Once another admin exists, the configured credentials are rejected; sign in
-with the other admin's account. A customer account with the configured email
-is never promoted automatically. Keep the credentials private and use a
-unique password of at least 12 characters.
+These credentials continue to authenticate the configured admin account after
+other admins are added, but can create that account only when no admin exists.
+A customer account with the configured email is never promoted automatically.
+Keep the credentials private and use a unique password of at least 12 characters.
 
 The `/admin/contacts` page is currently a UI-only stub; it is not yet connected
 to the API's protected contact-management endpoints.

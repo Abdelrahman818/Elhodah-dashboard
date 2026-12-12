@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { endPoints } from "@/config";
@@ -11,6 +11,7 @@ export default function ShippingRatesPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const nextRateId = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -25,6 +26,7 @@ export default function ShippingRatesPage() {
 
         if (active) {
           setRates((Array.isArray(result.data) ? result.data : []).map((rate) => ({
+            id: nextRateId.current++,
             governorate: rate.governorate,
             fee: String(rate.fee),
           })));
@@ -87,6 +89,7 @@ export default function ShippingRatesPage() {
       }
 
       setRates(result.data.map((rate) => ({
+        id: nextRateId.current++,
         governorate: rate.governorate,
         fee: String(rate.fee),
       })));
@@ -126,7 +129,7 @@ export default function ShippingRatesPage() {
 
             {rates.map((rate, index) => (
               <div
-                key={`${rate.governorate}-${index}`}
+                key={rate.id}
                 className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] items-end gap-4 rounded-lg bg-white p-4 shadow-sm"
               >
                 <label className="flex flex-col gap-2 text-sm font-medium text-gray-700">
@@ -169,7 +172,14 @@ export default function ShippingRatesPage() {
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={() => setRates((current) => [...current, { governorate: "", fee: "" }])}
+              onClick={() => {
+                const newRate = {
+                  id: nextRateId.current++,
+                  governorate: "",
+                  fee: "",
+                };
+                setRates((current) => [...current, newRate]);
+              }}
               disabled={rates.length >= 100 || saving}
               className="inline-flex items-center gap-2 rounded-lg border border-emerald-700 px-4 py-2 font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
             >

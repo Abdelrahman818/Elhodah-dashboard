@@ -76,7 +76,7 @@ export default function AdminLayout({ children }) {
     { name: "Orders", icon: <ShoppingCart />, href: "/admin/orders" },
     { name: "Shipping fees", icon: <Settings />, href: "/admin/shipping-rates" },
     { name: "Users", icon: <Users />, href: "/admin/users" },
-    { name: "Home", icon: <HomeIcon />, href: "https://elhoda.com" },
+    { name: "View shop", icon: <HomeIcon />, href: "https://elhdoah.shop" },
     { name: "Logout", icon: <LogOutIcon />, action: handleLogout },
   ];
 
