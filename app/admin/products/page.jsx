@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { Trash2, Edit, Plus, Upload, X } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
@@ -35,9 +35,28 @@ export default function ProductsAdmin() {
   const [editingImagesPreview, setEditingImagesPreview] = useState([]);
   const [replacementImage, setReplacementImage] = useState(null);
   const [replacementImageIndex, setReplacementImageIndex] = useState(null);
+  const activePreviewUrls = useRef(new Set());
+
+  const createPreviewUrl = (file) => {
+    const url = URL.createObjectURL(file);
+    activePreviewUrls.current.add(url);
+    return url;
+  };
+
+  const revokePreviewUrl = (url) => {
+    if (!url || !activePreviewUrls.current.has(url)) return;
+    URL.revokeObjectURL(url);
+    activePreviewUrls.current.delete(url);
+  };
+
+  useEffect(() => () => {
+    activePreviewUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    activePreviewUrls.current.clear();
+  }, []);
 
   // Fetch products and categories
   const fetchData = useCallback(async (pageToLoad) => {
+    setError(null);
     try {
       setLoading(true);
       const [productsRes, categoriesRes] = await Promise.all([
@@ -48,16 +67,19 @@ export default function ProductsAdmin() {
       const productsJson = await productsRes.json();
       const categoriesJson = await categoriesRes.json();
 
-      if (productsJson.successful) {
-        setProducts(productsJson.data);
-        setHasMore(productsJson.pagination?.hasMore === true);
+      if (!productsRes.ok || !productsJson.successful || !Array.isArray(productsJson.data)) {
+        throw new Error(productsJson.msg || "Failed to fetch products");
       }
-      if (categoriesJson.successful) {
-        setCategories(categoriesJson.data);
+      if (!categoriesRes.ok || !categoriesJson.successful || !Array.isArray(categoriesJson.data)) {
+        throw new Error(categoriesJson.msg || "Failed to fetch categories");
       }
+
+      setProducts(productsJson.data);
+      setHasMore(productsJson.pagination?.hasMore === true);
+      setCategories(categoriesJson.data);
     } catch (err) {
       console.error(err);
-      setError("Failed to fetch data");
+      setError(err.message || "Failed to fetch data");
     } finally {
       setLoading(false);
     }
@@ -71,7 +93,7 @@ export default function ProductsAdmin() {
   const handleImageChange = (e, isEditing = false) => {
     const files = Array.from(e.target.files);
     if (files.length > 0) {
-      const previews = files.map(file => URL.createObjectURL(file));
+      const previews = files.map(createPreviewUrl);
       if (isEditing) {
         setEditingImages([...editingImages, ...files]);
         setEditingImagesPreview([...editingImagesPreview, ...previews]);
@@ -83,6 +105,7 @@ export default function ProductsAdmin() {
   };
 
   const removeNewImage = (index) => {
+    revokePreviewUrl(newImagesPreview[index]);
     const updatedImages = [...newImages];
     updatedImages.splice(index, 1);
     setNewImages(updatedImages);
@@ -93,7 +116,7 @@ export default function ProductsAdmin() {
   };
 
   const removeEditingImage = (index) => {
-    URL.revokeObjectURL(editingImagesPreview[index]);
+    revokePreviewUrl(editingImagesPreview[index]);
     const updatedImages = [...editingImages];
     updatedImages.splice(index, 1);
     setEditingImages(updatedImages);
@@ -197,6 +220,7 @@ export default function ProductsAdmin() {
           colors: "",
           isFeatured: false,
         });
+        newImagesPreview.forEach(revokePreviewUrl);
         setNewImages([]);
         setNewImagesPreview([]);
         fetchData(page);
@@ -212,6 +236,7 @@ export default function ProductsAdmin() {
 
   // Start Editing
   const handleEdit = (product) => {
+    editingImagesPreview.forEach(revokePreviewUrl);
     setEditingId(product._id);
     setEditingProduct({
       ...product,
@@ -226,7 +251,7 @@ export default function ProductsAdmin() {
 
   // Cancel Editing
   const handleCancelEdit = () => {
-    editingImagesPreview.forEach((preview) => URL.revokeObjectURL(preview));
+    editingImagesPreview.forEach(revokePreviewUrl);
     setEditingId(null);
     setEditingProduct(null);
     setEditingImages([]);
@@ -325,6 +350,13 @@ export default function ProductsAdmin() {
   return (
     <>
       <h1 className="text-2xl font-bold mb-6">إدارة المنتجات</h1>
+
+      {error && (
+        <div className="admin-error-banner" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => fetchData(page)}>إعادة المحاولة</button>
+        </div>
+      )}
 
       {/* Add Product Form */}
       <div className="bg-white p-6 rounded-xl shadow-md mb-6">

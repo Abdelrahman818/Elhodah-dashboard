@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Trash2, Edit, Plus, Upload, X } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
@@ -23,28 +23,33 @@ export default function CategoriesAdmin() {
   const [editingImage, setEditingImage] = useState(null);
   const [editingImagePreview, setEditingImagePreview] = useState(null);
 
-  // Fetch categories
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const res = await adminFetch(endPoints.categories());
       const json = await res.json();
 
-      if (json.successful) {
-        setCategories(json.data);
-      } else {
-        setError(json.msg);
+      if (!res.ok || !json.successful || !Array.isArray(json.data)) {
+        throw new Error(json.msg || "Failed to fetch categories");
       }
+      setCategories(json.data);
     } catch (err) {
-      setError("Failed to fetch categories");
+      setError(err.message || "Failed to fetch categories");
       console.error(err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     Promise.resolve().then(fetchCategories);
-  }, []);
+  }, [fetchCategories]);
+
+  useEffect(() => () => {
+    if (newImagePreview) URL.revokeObjectURL(newImagePreview);
+    if (editingImagePreview) URL.revokeObjectURL(editingImagePreview);
+  }, [newImagePreview, editingImagePreview]);
 
   // Handle Image Selection
   const handleImageChange = (e, isEditing = false) => {
@@ -82,7 +87,7 @@ export default function CategoriesAdmin() {
       const json = await res.json();
 
       if (json.successful) {
-        setCategories([...categories, json.data]);
+        setCategories((current) => [...current, json.data]);
         setNewCategory("");
         setNewImage(null);
         setNewImagePreview(null);
@@ -189,6 +194,13 @@ export default function CategoriesAdmin() {
   return (
     <>
       <h1 className="text-2xl font-bold mb-6">إدارة التصنيفات</h1>
+
+      {error && (
+        <div className="admin-error-banner" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={fetchCategories}>إعادة المحاولة</button>
+        </div>
+      )}
 
       {/* Add Category */}
       <div className="bg-white p-6 rounded-xl shadow-md mb-6">

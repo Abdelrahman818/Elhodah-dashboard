@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Trash2, Mail, Loader2 } from "lucide-react";
+import { Trash2, Mail, Loader2, Search, X } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { adminFetch } from "@/lib/adminFetch";
@@ -13,30 +13,56 @@ export default function ContactAdmin() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState("newest");
 
-  const fetchContacts = useCallback(async (pageToLoad) => {
+  const fetchContacts = useCallback(async (pageToLoad, signal) => {
     try {
       setLoading(true);
-      const response = await adminFetch(`${endPoints.contact}?page=${pageToLoad}&limit=25`);
+      const params = new URLSearchParams({
+        page: String(pageToLoad),
+        limit: "25",
+        status: statusFilter,
+        sort: sortOrder,
+      });
+      if (searchTerm) params.set("search", searchTerm);
+
+      const response = await adminFetch(`${endPoints.contact}?${params}`, { signal });
       const result = await response.json();
-      if (!result.successful) {
-        toast.error(result.msg || "تعذر تحميل الرسائل");
-        return;
+      if (!response.ok || !result.successful || !Array.isArray(result.data)) {
+        throw new Error(result.msg || "تعذر تحميل الرسائل");
       }
 
       setContacts(result.data);
       setHasMore(result.pagination?.hasMore === true);
     } catch (error) {
+      if (error.name === "AbortError") return;
       console.error("Contact message loading failed:", error);
-      toast.error("تعذر تحميل الرسائل");
+      toast.error(error.message || "تعذر تحميل الرسائل");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [searchTerm, sortOrder, statusFilter]);
 
   useEffect(() => {
-    Promise.resolve().then(() => fetchContacts(page));
+    const controller = new AbortController();
+    Promise.resolve().then(() => fetchContacts(page, controller.signal));
+    return () => controller.abort();
   }, [fetchContacts, page]);
+
+  const handleSearch = (event) => {
+    event.preventDefault();
+    setPage(1);
+    setSearchTerm(searchInput.trim());
+  };
+
+  const clearSearch = () => {
+    setSearchInput("");
+    setSearchTerm("");
+    setPage(1);
+  };
 
   const handleDelete = async (id) => {
     const confirmed = await requestConfirmation({
@@ -61,6 +87,8 @@ export default function ContactAdmin() {
       toast.success("تم حذف الرسالة");
       if (contacts.length === 1 && page > 1) {
         setPage((current) => current - 1);
+      } else if (hasMore) {
+        await fetchContacts(page);
       } else {
         setContacts((current) => current.filter((contact) => contact._id !== id));
       }
@@ -80,9 +108,17 @@ export default function ContactAdmin() {
         toast.error(result.msg || "تعذر تحديث حالة الرسالة");
         return;
       }
-      setContacts((current) => current.map((item) => (
-        item._id === contact._id ? { ...item, isRead: true } : item
-      )));
+      if (statusFilter === "unread") {
+        if (contacts.length === 1 && page > 1) {
+          setPage((current) => current - 1);
+        } else {
+          await fetchContacts(page);
+        }
+      } else {
+        setContacts((current) => current.map((item) => (
+          item._id === contact._id ? { ...item, isRead: true } : item
+        )));
+      }
     } catch (error) {
       console.error("Contact message update failed:", error);
       toast.error("تعذر تحديث حالة الرسالة");
@@ -94,6 +130,62 @@ export default function ContactAdmin() {
       <h1 className="text-2xl font-bold mb-6">إدارة رسائل العملاء</h1>
 
       <div className="bg-white shadow-md rounded-xl p-6 overflow-x-auto">
+        <div className="contacts-toolbar" role="group" aria-label="تصفية وترتيب الرسائل">
+          <form className="contacts-search" role="search" onSubmit={handleSearch}>
+            <label className="sr-only" htmlFor="contact-search">البحث في رسائل العملاء</label>
+            <span className="contacts-search-field">
+              <Search size={17} aria-hidden="true" />
+              <input
+                id="contact-search"
+                type="search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="بحث بالاسم أو البريد أو الموضوع أو الهاتف"
+              />
+            </span>
+            <button type="submit" className="contacts-search-submit">بحث</button>
+            {(searchInput || searchTerm) && (
+              <button
+                type="button"
+                className="contacts-clear-search"
+                onClick={clearSearch}
+                aria-label="مسح البحث"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            )}
+          </form>
+
+          <label className="contacts-select">
+            <span>الحالة</span>
+            <select
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">كل الرسائل</option>
+              <option value="unread">غير مقروءة</option>
+              <option value="read">مقروءة</option>
+            </select>
+          </label>
+
+          <label className="contacts-select">
+            <span>ترتيب حسب</span>
+            <select
+              value={sortOrder}
+              onChange={(event) => {
+                setSortOrder(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="newest">الأحدث أولاً</option>
+              <option value="oldest">الأقدم أولاً</option>
+            </select>
+          </label>
+        </div>
+
         {loading ? (
           <div className="flex justify-center p-10">
             <Loader2 className="animate-spin text-emerald-700" size={32} />
@@ -158,7 +250,9 @@ export default function ContactAdmin() {
                 {contacts.length === 0 && (
                   <tr>
                     <td colSpan="6" className="py-4 text-center text-gray-500">
-                      لا توجد رسائل حالياً
+                      {searchTerm || statusFilter !== "all"
+                        ? "لا توجد رسائل مطابقة للفلاتر المحددة"
+                        : "لا توجد رسائل حالياً"}
                     </td>
                   </tr>
                 )}

@@ -3,13 +3,13 @@ import { Toaster } from "react-hot-toast";
 import "@/styles/globals.css";
 
 export const metadata = {
-  title: "Elhoda Admin",
-  description: "Elhoda administration dashboard",
+  title: "لوحة إدارة El Hoda",
+  description: "إدارة متجر El Hoda",
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="ar" dir="rtl">
       <body>
         <Toaster position="top-center" reverseOrder={false} />
         <UserProvider>{children}</UserProvider>

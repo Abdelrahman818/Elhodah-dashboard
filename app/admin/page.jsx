@@ -1,141 +1,209 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShoppingCart, Users, Box } from "lucide-react";
+import Link from "next/link";
+import {
+  ArrowUpLeft,
+  Box,
+  LoaderCircle,
+  Package,
+  ShoppingCart,
+  Users,
+} from "lucide-react";
 import { endPoints } from "@/config";
 import { useUser } from "@/context/UserContext";
 import { adminFetch } from "@/lib/adminFetch";
 
+const orderStatuses = {
+  pending: { label: "قيد الانتظار", className: "is-pending" },
+  "in delivery": { label: "قيد التوصيل", className: "is-delivery" },
+  completed: { label: "مكتمل", className: "is-completed" },
+  cancelled: { label: "ملغي", className: "is-cancelled" },
+};
+
+const numberFormatter = new Intl.NumberFormat("ar-EG");
+const dateFormatter = new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium" });
+
+function formatDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
+}
+
+function formatPrice(value) {
+  const price = Number(value);
+  return Number.isFinite(price) ? `${numberFormatter.format(price)} جنيه` : "—";
+}
+
 export default function AdminDashboard() {
   const { accessToken } = useUser();
-  const [stats, setStats] = useState([]);
+  const [stats, setStats] = useState(null);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
-    const fetchDashboard = async () => {
-      try {
-        const res = await adminFetch(endPoints.dashboard);
+    let active = true;
 
-        if (!res.ok) {
-          throw new Error("Failed to fetch dashboard data");
+    const fetchDashboard = async () => {
+      setLoading(true);
+      setError("");
+
+      try {
+        const response = await adminFetch(endPoints.dashboard);
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.message || result.msg || "تعذر تحميل بيانات لوحة الإدارة");
+        }
+        if (!result.stats || !Array.isArray(result.latestOrders)) {
+          throw new Error("استجابة بيانات لوحة الإدارة غير مكتملة");
         }
 
-        const data = await res.json();
-
-        setStats([
-          {
-            name: "Orders",
-            value: data.stats.orders,
-            icon: <ShoppingCart className="text-white" />,
-            bg: "bg-emerald-700",
-          },
-          {
-            name: "Products",
-            value: data.stats.products,
-            icon: <Box className="text-white" />,
-            bg: "bg-green-600",
-          },
-          {
-            name: "Users",
-            value: data.stats.users,
-            icon: <Users className="text-white" />,
-            bg: "bg-purple-600",
-          },
-        ]);
-
-        setOrders(data.latestOrders || []);
-      } catch (err) {
-        console.error(err);
-        setError("حدث خطأ أثناء تحميل البيانات");
+        if (active) {
+          setStats(result.stats);
+          setOrders(result.latestOrders);
+        }
+      } catch (fetchError) {
+        console.error("Dashboard data loading failed:", fetchError);
+        if (active) setError(fetchError.message || "حدث خطأ أثناء تحميل البيانات");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchDashboard();
-  }, [accessToken]);
+    return () => {
+      active = false;
+    };
+  }, [accessToken, retryCount]);
+
+  const statCards = [
+    { name: "إجمالي الطلبات", value: stats?.orders, icon: ShoppingCart },
+    { name: "المنتجات", value: stats?.products, icon: Box },
+    { name: "المستخدمون", value: stats?.users, icon: Users },
+  ];
 
   if (loading) {
-    return <p className="text-center mt-10">Loading...</p>;
+    return (
+      <div className="dashboard-empty" role="status">
+        <LoaderCircle className="animate-spin" size={25} aria-hidden="true" />
+        <span>جارٍ تحميل ملخص المتجر...</span>
+      </div>
+    );
   }
 
   if (error) {
-    return <p className="text-center mt-10 text-red-600">{error}</p>;
+    return (
+      <>
+        <div className="dashboard-heading">
+          <div className="dashboard-heading-copy">
+            <p className="dashboard-eyebrow">نظرة عامة على المتجر</p>
+            <h1>لوحة المعلومات</h1>
+          </div>
+        </div>
+        <div className="dashboard-orders">
+          <div className="dashboard-error" role="alert">
+            <p>{error}</p>
+            <button
+              type="button"
+              className="dashboard-retry"
+              onClick={() => setRetryCount((count) => count + 1)}
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        </div>
+      </>
+    );
   }
 
   return (
     <>
-      <h1 className="text-2xl font-bold mb-6">لوحة المعلومات</h1>
+      <section className="dashboard-heading">
+        <div className="dashboard-heading-copy">
+          <p className="dashboard-eyebrow">نظرة عامة على المتجر</p>
+          <h1>لوحة المعلومات</h1>
+          <p className="dashboard-subtitle">ملخص سريع لأداء المتجر وآخر الطلبات.</p>
+        </div>
+        <div className="dashboard-actions">
+          <Link className="dashboard-action" href="/admin/products">
+            <Package size={16} aria-hidden="true" />
+            إدارة المنتجات
+          </Link>
+          <Link className="dashboard-action is-primary" href="/admin/orders">
+            عرض الطلبات
+            <ArrowUpLeft size={16} aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {stats.map((stat) => (
-          <div
-            key={stat.name}
-            className="flex items-center p-6 bg-white rounded-xl shadow-md"
-          >
-            <div className={`p-4 rounded-full ${stat.bg} mr-4`}>
-              {stat.icon}
-            </div>
-            <div>
-              <p className="text-gray-500">{stat.name}</p>
-              <p className="text-2xl font-bold">{stat.value}</p>
-            </div>
-          </div>
+      <section className="dashboard-stats" aria-label="ملخص المتجر">
+        {statCards.map(({ name, value, icon: Icon }) => (
+          <article className="dashboard-stat" key={name}>
+            <span className="dashboard-stat-icon">
+              <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+            </span>
+            <span className="dashboard-stat-copy">
+              <span>{name}</span>
+              <strong>{Number.isFinite(Number(value)) ? numberFormatter.format(Number(value)) : "—"}</strong>
+            </span>
+          </article>
         ))}
-      </div>
+      </section>
 
-      {/* Latest Orders Table */}
-      <div className="mt-10 bg-white shadow-md rounded-xl p-6">
-        <h2 className="text-xl font-bold mb-4">أحدث الطلبات</h2>
+      <section className="dashboard-orders" aria-labelledby="latest-orders-title">
+        <header className="dashboard-orders-header">
+          <div>
+            <h2 id="latest-orders-title">أحدث الطلبات</h2>
+            <p>آخر الطلبات المسجلة في المتجر</p>
+          </div>
+          <Link className="dashboard-view-all" href="/admin/orders">
+            جميع الطلبات
+          </Link>
+        </header>
 
         {orders.length === 0 ? (
-          <p className="text-gray-500">لا توجد طلبات حالياً</p>
+          <div className="dashboard-empty">
+            <ShoppingCart size={23} strokeWidth={1.6} aria-hidden="true" />
+            <strong>لا توجد طلبات حتى الآن</strong>
+            <span>ستظهر الطلبات الجديدة هنا.</span>
+          </div>
         ) : (
-          <table className="min-w-full border border-gray-200">
-            <thead>
-              <tr className="bg-gray-100 text-gray-700">
-                <th className="py-2 px-4 text-left">رقم الطلب</th>
-                <th className="py-2 px-4 text-left">العميل</th>
-                <th className="py-2 px-4 text-left">الحالة</th>
-                <th className="py-2 px-4 text-left">السعر</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((order) => (
-                <tr
-                  key={order._id}
-                  className="border-b hover:bg-gray-50"
-                >
-                  <td className="py-2 px-4">
-                    #{order.orderId || order._id.slice(-5)}
-                  </td>
-                  <td className="py-2 px-4">
-                    {order.user?.name || order.name || "—"}
-                  </td>
-                  <td
-                    className={`py-2 px-4 font-medium ${order.orderStatus === "completed"
-                      ? "text-green-600"
-                      : order.orderStatus === "in delivery"
-                        ? "text-yellow-600"
-                        : order.orderStatus === "pending"
-                          ? "text-emerald-700"
-                          : "text-red-600"
-                      }`}
-                  >
-                    {order.orderStatus}
-                  </td>
-                  <td className="py-2 px-4">
-                    {order.totalPrice} جنيه
-                  </td>
+          <div className="dashboard-orders-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">رقم الطلب</th>
+                  <th scope="col">العميل</th>
+                  <th scope="col">التاريخ</th>
+                  <th scope="col">الحالة</th>
+                  <th scope="col">الإجمالي</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {orders.map((order) => {
+                  const status = orderStatuses[order.orderStatus];
+                  const orderNumber = order.orderId || (order._id ? order._id.slice(-5) : "—");
+
+                  return (
+                    <tr key={order._id || orderNumber}>
+                      <td className="dashboard-order-id">#{orderNumber}</td>
+                      <td>{order.user?.name || order.name || "—"}</td>
+                      <td>{formatDate(order.createdAt)}</td>
+                      <td>
+                        <span className={`dashboard-status ${status?.className || ""}`}>
+                          {status?.label || order.orderStatus || "غير محدد"}
+                        </span>
+                      </td>
+                      <td>{formatPrice(order.totalPrice)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
+      </section>
     </>
   );
 }

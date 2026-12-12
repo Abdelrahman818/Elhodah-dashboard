@@ -23,7 +23,7 @@ export default function LoginPage() {
   const handleEmailLogin = async (e) => {
     e.preventDefault();
     if (!form.email || !form.password) {
-      toast.error("يرجى ملء جميع الحقول ❌");
+      toast.error("يرجى ملء جميع الحقول");
       return;
     }
 
@@ -64,32 +64,38 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-md bg-white rounded-xl shadow-md p-8">
-
-        <h1 className="text-3xl font-bold text-center mb-2">
-          دخول الإدارة
-        </h1>
-        <p className="text-center text-gray-500 mb-8">
-          تسجيل دخول مخصص لفريق الإدارة
+    <main className="admin-login">
+      <div className="admin-login-card">
+        <div className="admin-login-brand">
+          <span className="admin-brand-mark" aria-hidden="true">E</span>
+          <strong>EL HODA</strong>
+        </div>
+        <p className="admin-login-kicker">إدارة المتجر</p>
+        <h1>دخول الإدارة</h1>
+        <p className="admin-login-description">
+          سجّل الدخول باستخدام حساب إداري للوصول إلى لوحة المتجر.
         </p>
 
         <form onSubmit={handleEmailLogin} className="space-y-4">
           <Input
             label="البريد الإلكتروني"
             type="email"
+            id="email"
             name="email"
             value={form.email}
             placeholder=""
+            autoComplete="username"
             onChange={handleChange}
           />
 
           <Input
             label="كلمة المرور"
             type="password"
+            id="password"
             name="password"
             value={form.password}
             placeholder=""
+            autoComplete="current-password"
             onChange={handleChange}
           />
 
@@ -109,7 +115,7 @@ export default function LoginPage() {
 function Input({ label, ...props }) {
   return (
     <div className="flex flex-col">
-      <label className="mb-1 text-sm font-medium text-gray-700">
+      <label htmlFor={props.id} className="mb-1 text-sm font-medium text-gray-700">
         {label}
       </label>
       <input

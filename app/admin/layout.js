@@ -1,162 +1,230 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  Boxes,
+  ExternalLink,
   LayoutDashboard,
-  ShoppingCart,
-  Users,
-  Settings,
-  Box,
   LogOut,
-  Bell,
-  Folder,
   Mail,
-  HomeIcon,
-  LogOutIcon
+  Menu,
+  Package,
+  ShoppingBag,
+  Truck,
+  Users,
+  X,
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import { endPoints } from "@/config";
 import { adminFetch } from "@/lib/adminFetch";
 
+const navigationSections = [
+  {
+    label: "الرئيسية",
+    items: [
+      { name: "نظرة عامة", icon: LayoutDashboard, href: "/admin" },
+    ],
+  },
+  {
+    label: "إدارة المتجر",
+    items: [
+      { name: "الطلبات", icon: ShoppingBag, href: "/admin/orders" },
+      { name: "المنتجات", icon: Package, href: "/admin/products" },
+      { name: "التصنيفات", icon: Boxes, href: "/admin/categories" },
+      { name: "رسائل العملاء", icon: Mail, href: "/admin/contacts" },
+      { name: "رسوم التوصيل", icon: Truck, href: "/admin/shipping-rates" },
+    ],
+  },
+  {
+    label: "الحسابات",
+    items: [
+      { name: "المستخدمون", icon: Users, href: "/admin/users" },
+    ],
+  },
+];
+
+function getInitial(name) {
+  return name?.trim()?.charAt(0)?.toLocaleUpperCase() || "A";
+}
+
 export default function AdminLayout({ children }) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarState, setSidebarState] = useState({ pathname: null, open: false });
   const [isAdmin, setIsAdmin] = useState(false);
   const [checkingAdmin, setCheckingAdmin] = useState(true);
   const router = useRouter();
+  const pathname = usePathname();
   const { user, isLoggedIn, logout, accessToken, loading: userLoading } = useUser();
+  const sidebarOpen = sidebarState.pathname === pathname && sidebarState.open;
+  const setSidebarOpen = (nextOpen) => {
+    setSidebarState({
+      pathname,
+      open: typeof nextOpen === "function" ? nextOpen(sidebarOpen) : nextOpen,
+    });
+  };
 
   useEffect(() => {
+    let active = true;
+
     const checkAdminAccess = async () => {
       if (userLoading) return;
 
       if (!isLoggedIn) {
-        router.push("/auth/login");
+        router.replace("/auth/login");
+        setCheckingAdmin(false);
         return;
       }
 
       try {
-        // Check if user is admin via getRole endpoint
-        const res = await adminFetch(endPoints.getRole);
-
-        if (!res.ok) {
+        const response = await adminFetch(endPoints.getRole);
+        const result = await response.json();
+        if (!response.ok || !result.successful || !result.isAdmin) {
+          await logout();
           router.replace("/auth/login");
           return;
         }
 
-        const json = await res.json();
-        if (json.successful && json.isAdmin) {
-          setIsAdmin(true);
-        } else {
-          await logout();
-          router.replace("/auth/login");
-        }
+        if (active) setIsAdmin(true);
       } catch (error) {
         console.error("Error checking admin status:", error);
-        router.replace("/auth/login");
+        if (active) router.replace("/auth/login");
       } finally {
-        setCheckingAdmin(false);
+        if (active) setCheckingAdmin(false);
       }
     };
 
     checkAdminAccess();
+    return () => {
+      active = false;
+    };
   }, [accessToken, isLoggedIn, userLoading, router, logout]);
 
   const handleLogout = async () => {
+    setSidebarOpen(false);
     await logout();
-    router.push("/auth/login");
+    router.replace("/auth/login");
   };
 
-  const menuItems = [
-    { name: "Dashboard", icon: <LayoutDashboard />, href: "/admin" },
-    { name: "Categories", icon: <Folder />, href: "/admin/categories" },
-    { name: "Products", icon: <Box />, href: "/admin/products" },
-    { name: "Contact", icon: <Mail />, href: "/admin/contacts" },
-    { name: "Orders", icon: <ShoppingCart />, href: "/admin/orders" },
-    { name: "Shipping fees", icon: <Settings />, href: "/admin/shipping-rates" },
-    { name: "Users", icon: <Users />, href: "/admin/users" },
-    { name: "View shop", icon: <HomeIcon />, href: "https://elhdoah.shop" },
-    { name: "Logout", icon: <LogOutIcon />, action: handleLogout },
-  ];
+  const currentPage = navigationSections
+    .flatMap((section) => section.items)
+    .find((item) => item.href === pathname);
 
-  // Show loading while checking admin status
   if (checkingAdmin || userLoading) {
     return (
-      <div className="flex h-screen bg-gray-100 items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-700 mx-auto mb-4"></div>
-          <p className="text-gray-600">جاري التحميل...</p>
-        </div>
+      <div className="admin-loading">
+        <span className="admin-loading-mark" aria-hidden="true">E</span>
+        <p>جارٍ تجهيز لوحة الإدارة...</p>
       </div>
     );
   }
 
-  // If not admin, don't render (redirect will happen in useEffect)
-  if (!isAdmin) {
-    return null;
-  }
+  if (!isAdmin) return null;
 
   return (
-    <div className="flex h-screen bg-gray-100">
-      {/* Sidebar */}
-      <aside
-        className={`fixed top-0 left-0 h-full bg-white shadow-md transition-transform z-40
-          ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} 
-          md:translate-x-0 md:w-64 w-64`}
-      >
-        <div className="flex items-center justify-center h-20 border-b">
-          <h1 className="text-xl font-bold text-emerald-700">El-Hodah Admin</h1>
-        </div>
+    <div className="admin-shell">
+      {sidebarOpen && (
+        <button
+          type="button"
+          className="admin-sidebar-backdrop"
+          aria-label="إغلاق القائمة"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
-        <nav className="mt-4">
-          {menuItems.map((item) => (
-            item.action ? (
-              <button
-                key={item.name}
-                onClick={item.action}
-                className="w-full flex items-center gap-3 px-6 py-3 text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 transition"
-              >
-                {item.icon}
-                <span>{item.name}</span>
-              </button>
-            ) : (
-              <Link
-                key={item.name}
-                href={item.href}
-                className="flex items-center gap-3 px-6 py-3 text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 transition"
-              >
-                {item.icon}
-                <span>{item.name}</span>
-              </Link>
-            )
+      <aside
+        id="admin-sidebar"
+        className={`admin-sidebar${sidebarOpen ? " is-open" : ""}`}
+        aria-label="قائمة الإدارة"
+      >
+        <Link href="/admin" className="admin-brand" onClick={() => setSidebarOpen(false)}>
+          <span className="admin-brand-mark" aria-hidden="true">E</span>
+          <span className="admin-brand-copy">
+            <strong>EL HODA</strong>
+            <small>إدارة المتجر</small>
+          </span>
+        </Link>
+
+        <nav className="admin-navigation">
+          {navigationSections.map((section) => (
+            <div className="admin-nav-section" key={section.label}>
+              <p className="admin-nav-label">{section.label}</p>
+              {section.items.map(({ name, icon: Icon, href }) => {
+                const isActive = pathname === href;
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`admin-nav-link${isActive ? " is-active" : ""}`}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{name}</span>
+                  </Link>
+                );
+              })}
+            </div>
           ))}
         </nav>
+
+        <div className="admin-sidebar-bottom">
+          <a
+            href="https://elhdoah.shop"
+            target="_blank"
+            rel="noreferrer"
+            className="admin-shop-link"
+          >
+            <ExternalLink size={17} aria-hidden="true" />
+            <span>عرض المتجر</span>
+          </a>
+          <div className="admin-account">
+            <span className="admin-avatar" aria-hidden="true">{getInitial(user?.name)}</span>
+            <span className="admin-account-copy">
+              <strong>{user?.name || "مدير المتجر"}</strong>
+              <small>مسؤول</small>
+            </span>
+            <button
+              type="button"
+              className="admin-logout"
+              onClick={handleLogout}
+              aria-label="تسجيل الخروج"
+              title="تسجيل الخروج"
+            >
+              <LogOut size={17} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </aside>
 
-      {/* Mobile Toggle Button */}
-      <button
-        className="md:hidden fixed top-4 left-4 z-50 p-2 bg-emerald-700 text-white rounded-md shadow-md"
-        onClick={() => setSidebarOpen(!sidebarOpen)}
-      >
-        ☰
-      </button>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col md:ml-64">
-        {/* Topbar */}
-        <header className="flex items-center justify-between bg-white shadow px-6 h-16">
-          <h2 className="text-lg font-semibold text-gray-800">لوحة التحكم</h2>
-          <div className="flex items-center gap-6">
-            <Bell className="text-gray-600 cursor-pointer" />
-            <span className="font-medium text-gray-700">{user?.name || "Admin"}</span>
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <button
+            type="button"
+            className="admin-menu-toggle"
+            aria-label={sidebarOpen ? "إغلاق القائمة" : "فتح القائمة"}
+            aria-expanded={sidebarOpen}
+            aria-controls="admin-sidebar"
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+          <div className="admin-breadcrumb">
+            <span>EL HODA</span>
+            <span className="admin-breadcrumb-divider">/</span>
+            <strong>{currentPage?.name || "لوحة الإدارة"}</strong>
+          </div>
+          <div className="admin-topbar-account">
+            <span className="admin-avatar" aria-hidden="true">{getInitial(user?.name)}</span>
+            <span>{user?.name || "مدير المتجر"}</span>
           </div>
         </header>
 
-        {/* Content Area */}
-        <main className="flex-1 p-6 overflow-auto bg-gray-100">
-          {children}
-        </main>
+        <main className="admin-content">{children}</main>
+        <footer className="admin-footer">
+          <span>EL HODA · مساحة عمل الإدارة</span>
+          <span>كل الحقوق محفوظة</span>
+        </footer>
       </div>
     </div>
   );
