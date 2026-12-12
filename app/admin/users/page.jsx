@@ -13,6 +13,13 @@ export default function UsersAdmin() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [newUser, setNewUser] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "customer",
+  });
+  const [creating, setCreating] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
   const [editingUser, setEditingUser] = useState({ name: "", email: "" });
@@ -41,6 +48,37 @@ export default function UsersAdmin() {
   useEffect(() => {
     Promise.resolve().then(() => fetchUsers(page));
   }, [fetchUsers, page]);
+
+  const handleCreateUser = async (event) => {
+    event.preventDefault();
+    setCreating(true);
+    try {
+      const res = await adminFetch(endPoints.users, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newUser.name,
+          email: newUser.email,
+          password: newUser.password,
+          isAdmin: newUser.role === "admin",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.successful) {
+        throw new Error(json.msg || "فشل إنشاء الحساب");
+      }
+
+      toast.success("تم إنشاء الحساب");
+      setNewUser({ name: "", email: "", password: "", role: "customer" });
+      setPage(1);
+      await fetchUsers(1);
+    } catch (error) {
+      console.error("Create user error:", error);
+      toast.error(error.message || "تعذر إنشاء الحساب");
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const handleEdit = (user) => {
     setEditingId(user._id);
@@ -143,6 +181,63 @@ export default function UsersAdmin() {
   return (
     <>
       <h1 className="text-2xl font-bold mb-6">إدارة المستخدمين</h1>
+
+      <form onSubmit={handleCreateUser} className="mb-6 grid gap-4 rounded-xl bg-white p-6 shadow-md md:grid-cols-2">
+        <h2 className="text-lg font-semibold md:col-span-2">إنشاء حساب جديد</h2>
+        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+          اسم المستخدم
+          <input
+            type="text"
+            value={newUser.name}
+            onChange={(event) => setNewUser({ ...newUser, name: event.target.value })}
+            maxLength={120}
+            required
+            className="rounded-lg border border-gray-300 px-3 py-2"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+          البريد الإلكتروني
+          <input
+            type="email"
+            value={newUser.email}
+            onChange={(event) => setNewUser({ ...newUser, email: event.target.value })}
+            maxLength={254}
+            required
+            className="rounded-lg border border-gray-300 px-3 py-2"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+          كلمة المرور
+          <input
+            type="password"
+            value={newUser.password}
+            onChange={(event) => setNewUser({ ...newUser, password: event.target.value })}
+            minLength={8}
+            maxLength={72}
+            autoComplete="new-password"
+            required
+            className="rounded-lg border border-gray-300 px-3 py-2"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+          الدور
+          <select
+            value={newUser.role}
+            onChange={(event) => setNewUser({ ...newUser, role: event.target.value })}
+            className="rounded-lg border border-gray-300 px-3 py-2"
+          >
+            <option value="customer">مستخدم</option>
+            <option value="admin">مسؤول</option>
+          </select>
+        </label>
+        <button
+          type="submit"
+          disabled={creating}
+          className="rounded-lg bg-emerald-700 px-4 py-2 text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 md:col-span-2"
+        >
+          {creating ? "جارٍ إنشاء الحساب..." : "إنشاء الحساب"}
+        </button>
+      </form>
 
       <div className="bg-white shadow-md rounded-xl p-6 overflow-x-auto">
         {loading ? (
