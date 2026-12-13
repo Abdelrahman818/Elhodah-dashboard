@@ -21,12 +21,6 @@ export default function UsersAdmin() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const latestRequest = useRef(0);
-  const [newUser, setNewUser] = useState({
-    name: "",
-    email: "",
-    password: "",
-  });
-  const [creating, setCreating] = useState(false);
 
   const fetchUsers = useCallback(async (pageToLoad) => {
     const requestId = ++latestRequest.current;
@@ -70,73 +64,6 @@ export default function UsersAdmin() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const handleCreateUser = async (event) => {
-    event.preventDefault();
-    setCreating(true);
-    try {
-      const res = await adminFetch(endPoints.users, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newUser.name,
-          email: newUser.email,
-          password: newUser.password,
-          role: "admin",
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.successful) {
-        throw new Error(json.msg || "فشل إنشاء الحساب");
-      }
-
-      toast.success("تم إنشاء الحساب");
-      setNewUser({ name: "", email: "", password: "" });
-      setPage(1);
-      await fetchUsers(1);
-    } catch (error) {
-      console.error("Create user error:", error);
-      toast.error(error.message || "تعذر إنشاء الحساب");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleRoleChange = async (user, role) => {
-    const roleName = role === "admin" ? "مسؤول" : "عميل";
-    const confirmed = await requestConfirmation({
-      title: "تأكيد تغيير الصلاحية",
-      message: `هل تريد تغيير صلاحية هذا المستخدم إلى ${roleName}؟`,
-      confirmLabel: "تأكيد",
-      cancelLabel: "إلغاء",
-    });
-    if (!confirmed) return;
-
-    try {
-      const res = await adminFetch(`${endPoints.users}/${user._id}/role`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ role }),
-      });
-      const json = await res.json();
-      if (!json.successful) {
-        toast.error(json.msg || "فشل تحديث الصلاحية");
-        await fetchUsers(page);
-        return;
-      }
-
-      setUsers((current) => current.map((item) => (
-        item._id === user._id
-          ? { ...item, role: json.data.role, isAdmin: json.data.isAdmin }
-          : item
-      )));
-      toast.success("تم تحديث الصلاحية وتسجيل التغيير");
-    } catch (err) {
-      toast.error("تعذر تحديث الصلاحية. أعد تحميل القائمة للتحقق من الحالة.");
-      await fetchUsers(page);
-    }
-  };
-
   const handleStatusChange = async (user) => {
     const nextStatus = user.isActive === false ? "active" : "suspended";
     const action = nextStatus === "active" ? "إعادة تفعيل" : "إيقاف";
@@ -175,55 +102,6 @@ export default function UsersAdmin() {
           الأدوار: مدير عام، مسؤول، عميل. حساب المدير العام مهيأ من متغيرات البيئة ولا يظهر في القائمة.
         </p>
       </div>
-
-      {isSuperAdmin && <form onSubmit={handleCreateUser} className="mb-6 grid gap-4 rounded-xl bg-white p-6 shadow-md md:grid-cols-2">
-        <h2 className="text-lg font-semibold md:col-span-2">إنشاء حساب جديد</h2>
-        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
-          اسم المستخدم
-          <input
-            type="text"
-            value={newUser.name}
-            onChange={(event) => setNewUser({ ...newUser, name: event.target.value })}
-            maxLength={120}
-            required
-            className="rounded-lg border border-gray-300 px-3 py-2"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
-          البريد الإلكتروني
-          <input
-            type="email"
-            value={newUser.email}
-            onChange={(event) => setNewUser({ ...newUser, email: event.target.value })}
-            maxLength={254}
-            required
-            className="rounded-lg border border-gray-300 px-3 py-2"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
-          كلمة المرور
-          <input
-            type="password"
-            value={newUser.password}
-            onChange={(event) => setNewUser({ ...newUser, password: event.target.value })}
-            minLength={8}
-            maxLength={72}
-            autoComplete="new-password"
-            required
-            className="rounded-lg border border-gray-300 px-3 py-2"
-          />
-        </label>
-        <p className="self-center text-sm text-gray-600">
-          سيتم إنشاء حساب مسؤول. العملاء ينشئون حساباتهم من صفحة التسجيل.
-        </p>
-        <button
-          type="submit"
-          disabled={creating}
-          className="rounded-lg bg-emerald-700 px-4 py-2 text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 md:col-span-2"
-        >
-          {creating ? "جارٍ إنشاء الحساب..." : "إنشاء الحساب"}
-        </button>
-      </form>}
 
       <div className="mb-4 flex flex-col gap-3 rounded-xl bg-white p-4 shadow-md sm:flex-row">
         <label className="relative flex-1">
@@ -304,21 +182,7 @@ export default function UsersAdmin() {
                     {user.email}
                   </td>
                   <td className="py-2 px-4">
-                    {isSuperAdmin ? (
-                      <select
-                        aria-label={`صلاحية ${user.name || user.email}`}
-                        value={user.role || (user.isAdmin ? "admin" : "client")}
-                        onChange={(event) =>
-                          handleRoleChange(user, event.target.value)
-                        }
-                        className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                      >
-                        <option value="client">عميل</option>
-                        <option value="admin">مسؤول</option>
-                      </select>
-                    ) : (
-                      <span>{user.role === "admin" || user.isAdmin ? "مسؤول" : "عميل"}</span>
-                    )}
+                    <span>{user.role === "admin" || user.isAdmin ? "مسؤول" : "عميل"}</span>
                   </td>
                   <td className="py-2 px-4">
                     <span className={`rounded-full px-2 py-1 text-xs ${
@@ -331,7 +195,7 @@ export default function UsersAdmin() {
                   </td>
                   <td className="py-2 px-4">
                     <div className="flex gap-2">
-                      {(isSuperAdmin || user.role !== "admin") && (
+                      {(isSuperAdmin || user.isAdmin !== true) && (
                         <button
                           type="button"
                           onClick={() => handleStatusChange(user)}

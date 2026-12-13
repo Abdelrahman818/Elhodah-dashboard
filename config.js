@@ -13,6 +13,7 @@ export const endPoints = {
   categories: (path = "") => `${BASE_API_URL}/api/categories${path}`,
   contact: `${BASE_API_URL}/api/contact`,
   users: `${BASE_API_URL}/api/users`,
+  adminAdmins: `${BASE_API_URL}/api/admin/admins`,
   orders: `${BASE_API_URL}/api/orders`,
   dashboard: `${BASE_API_URL}/api/dashboard`,
   shippingRates: `${BASE_API_URL}/api/orders/shipping-rates`,

@@ -14,6 +14,7 @@ import {
   ShoppingBag,
   Truck,
   Users,
+  UserPlus,
   UserRound,
   X,
 } from "lucide-react";
@@ -48,6 +49,7 @@ const navigationSections = [
     label: "الحسابات",
     items: [
       { name: "المستخدمون", icon: Users, href: "/admin/users" },
+      { name: "إنشاء مسؤول", icon: UserPlus, href: "/admin/admins", superAdminOnly: true },
     ],
   },
 ];
@@ -107,6 +109,11 @@ export default function AdminLayout({ children }) {
     };
   }, [accessToken, isLoggedIn, userLoading, router, logout]);
 
+  useEffect(() => {
+    if (checkingAdmin || userLoading || !isAdmin || pathname !== "/admin/admins") return;
+    if (user?.isSuperAdmin !== true) router.replace("/admin/users");
+  }, [checkingAdmin, isAdmin, pathname, router, user?.isSuperAdmin, userLoading]);
+
   const handleLogout = async () => {
     setSidebarOpen(false);
     await logout();
@@ -126,7 +133,7 @@ export default function AdminLayout({ children }) {
     );
   }
 
-  if (!isAdmin) return null;
+  if (!isAdmin || (pathname === "/admin/admins" && user?.isSuperAdmin !== true)) return null;
 
   return (
     <div className="admin-shell">
@@ -156,7 +163,9 @@ export default function AdminLayout({ children }) {
           {navigationSections.map((section) => (
             <div className="admin-nav-section" key={section.label}>
               <p className="admin-nav-label">{section.label}</p>
-              {section.items.map(({ name, icon: Icon, href }) => {
+              {section.items
+                .filter(({ superAdminOnly }) => !superAdminOnly || user?.isSuperAdmin === true)
+                .map(({ name, icon: Icon, href }) => {
                 const isActive = pathname === href;
                 return (
                   <Link

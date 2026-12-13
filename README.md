@@ -12,8 +12,10 @@ existing shared API; it does not connect directly to MongoDB or Cloudinary.
 
 The dashboard signs in through the API using an API-managed email/password
 account. The API bootstraps the configured `INITIAL_ADMIN_EMAIL` as its
-superadministrator on startup. Only this account can create or promote
-administrators. Customer accounts are created through guest registration;
+superadministrator on startup. Only this account can create administrator
+accounts through the separate administrator-creation page. Roles cannot be
+changed after account creation. Customer accounts are created through guest
+registration;
 administrators cannot create accounts, while they can suspend or reactivate
 customers. The user list supports searching and role/status filtering, and
 profile changes are restricted to the signed-in account owner. Add the exact
