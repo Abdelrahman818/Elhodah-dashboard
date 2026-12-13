@@ -7,27 +7,58 @@ import { toast } from "react-hot-toast";
 import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
 import { adminFetch } from "@/lib/adminFetch";
 import {
+  createCustomProductColor,
   getProductColorLabel,
   getProductColorValue,
   normalizeProductColors,
+  parseCustomProductColor,
   PRODUCT_COLORS,
   toggleProductColor,
 } from "@/lib/productColors.mjs";
 import { useConfirmation } from "@/components/ConfirmationDialog";
 
 function ColorPalette({ colors, onChange, label, compact = false }) {
-  const additionalColors = colors
-    .filter(
-      (color) =>
-        !PRODUCT_COLORS.some(
-          (option) => option.name.toLowerCase() === color.toLowerCase(),
-        ),
-    )
-    .map((name) => ({ name, value: getProductColorValue(name) }));
+  const [customColors, setCustomColors] = useState(() =>
+    normalizeProductColors(colors).filter(parseCustomProductColor),
+  );
+  const [customColorName, setCustomColorName] = useState("");
+  const [customColorValue, setCustomColorValue] = useState("#C3A56A");
+  const additionalColors = [
+    ...new Set([
+      ...customColors,
+      ...colors.filter(
+        (color) =>
+          !PRODUCT_COLORS.some(
+            (option) => option.name.toLowerCase() === color.toLowerCase(),
+          ),
+      ),
+    ]),
+  ].map((name) => ({
+    name,
+    labelAr: getProductColorLabel(name),
+    value: getProductColorValue(name),
+  }));
   const options = [...PRODUCT_COLORS, ...additionalColors];
+  const createdColor = createCustomProductColor(customColorName, customColorValue);
+  const normalizedCustomName = customColorName.trim().toLowerCase();
+  const hasDuplicateName = options.some(
+    (color) => {
+      const customColor = parseCustomProductColor(color.name);
+      const optionNames = [customColor?.name ?? color.name, color.labelAr].filter(Boolean);
+      return optionNames.some((name) => name.toLowerCase() === normalizedCustomName);
+    },
+  );
 
   const toggleColor = (name) => {
     onChange(toggleProductColor(colors, name));
+  };
+
+  const addCustomColor = () => {
+    if (!createdColor || hasDuplicateName) return;
+
+    setCustomColors((current) => [...current, createdColor]);
+    onChange(toggleProductColor(colors, createdColor));
+    setCustomColorName("");
   };
 
   return (
@@ -66,7 +97,46 @@ function ColorPalette({ colors, onChange, label, compact = false }) {
           );
         })}
       </div>
-      <p className="mb-0 mt-2 text-xs text-gray-500">اختر لوناً أو أكثر</p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <label className="flex min-w-36 flex-1 flex-col gap-1 text-xs text-gray-600">
+          اسم اللون الجديد
+          <input
+            type="text"
+            value={customColorName}
+            maxLength={60}
+            onChange={(event) => setCustomColorName(event.target.value)}
+            placeholder="مثال: أزرق سماوي"
+            className="min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm text-gray-900"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-gray-600">
+          اختر اللون
+          <input
+            type="color"
+            value={customColorValue}
+            onChange={(event) => setCustomColorValue(event.target.value)}
+            aria-label="قيمة اللون الجديد"
+            className="h-9 w-12 cursor-pointer rounded border border-gray-300 bg-white p-1"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={addCustomColor}
+          disabled={!createdColor || hasDuplicateName}
+          className="inline-flex h-9 items-center gap-1 rounded-md bg-emerald-700 px-3 text-xs font-medium text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Plus size={14} aria-hidden="true" />
+          إضافة
+        </button>
+      </div>
+      {hasDuplicateName && customColorName.trim() && (
+        <p role="status" className="mb-0 mt-1 text-xs text-amber-700">
+          يوجد لون بهذا الاسم بالفعل
+        </p>
+      )}
+      <p className="mb-0 mt-2 text-xs text-gray-500">
+        اختر لوناً أو أكثر، أو أنشئ لوناً باسم مخصص
+      </p>
     </fieldset>
   );
 }
@@ -606,6 +676,7 @@ export default function ProductsAdmin() {
                 <td className="py-2 px-4">
                   {editingId === prod._id ? (
                     <ColorPalette
+                      key={editingId}
                       label="الألوان"
                       colors={editingProduct.colors}
                       onChange={(colors) =>
