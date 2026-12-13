@@ -6,7 +6,70 @@ import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
 import { adminFetch } from "@/lib/adminFetch";
+import {
+  getProductColorLabel,
+  getProductColorValue,
+  normalizeProductColors,
+  PRODUCT_COLORS,
+  toggleProductColor,
+} from "@/lib/productColors.mjs";
 import { useConfirmation } from "@/components/ConfirmationDialog";
+
+function ColorPalette({ colors, onChange, label, compact = false }) {
+  const additionalColors = colors
+    .filter(
+      (color) =>
+        !PRODUCT_COLORS.some(
+          (option) => option.name.toLowerCase() === color.toLowerCase(),
+        ),
+    )
+    .map((name) => ({ name, value: getProductColorValue(name) }));
+  const options = [...PRODUCT_COLORS, ...additionalColors];
+
+  const toggleColor = (name) => {
+    onChange(toggleProductColor(colors, name));
+  };
+
+  return (
+    <fieldset
+      className={`min-w-0 rounded-lg border border-gray-200 bg-white p-3 ${
+        compact ? "max-w-sm" : "md:col-span-2"
+      }`}
+    >
+      <legend className="px-1 text-sm font-semibold text-gray-700">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((color) => {
+          const selected = colors.some(
+            (value) => value.toLowerCase() === color.name.toLowerCase(),
+          );
+          return (
+            <button
+              key={color.name}
+              type="button"
+              aria-label={`${color.labelAr ?? color.name}${selected ? " (محدد)" : ""}`}
+              aria-pressed={selected}
+              title={color.labelAr ?? color.name}
+              onClick={() => toggleColor(color.name)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                selected
+                  ? "border-emerald-700 bg-emerald-50 text-emerald-900"
+                  : "border-gray-200 text-gray-700 hover:border-gray-400"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className="h-5 w-5 shrink-0 rounded-full border border-black/15"
+                style={{ backgroundColor: color.value }}
+              />
+              {color.labelAr ?? color.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mb-0 mt-2 text-xs text-gray-500">اختر لوناً أو أكثر</p>
+    </fieldset>
+  );
+}
 
 export default function ProductsAdmin() {
   const { requestConfirmation, confirmationDialog } = useConfirmation();
@@ -23,7 +86,7 @@ export default function ProductsAdmin() {
     category: "",
     desc: "",
     sizes: "",
-    colors: "",
+    colors: [],
     isFeatured: false,
   });
   const [newImages, setNewImages] = useState([]);
@@ -193,7 +256,7 @@ export default function ProductsAdmin() {
 
       // Handle arrays for sizes and colors
       const sizesArray = newProduct.sizes ? newProduct.sizes.split(",").map(s => s.trim()) : [];
-      const colorsArray = newProduct.colors ? newProduct.colors.split(",").map(c => c.trim()) : [];
+      const colorsArray = normalizeProductColors(newProduct.colors);
 
       formData.append("sizes", JSON.stringify(sizesArray));
       formData.append("colors", JSON.stringify(colorsArray));
@@ -217,7 +280,7 @@ export default function ProductsAdmin() {
           category: "",
           desc: "",
           sizes: "",
-          colors: "",
+          colors: [],
           isFeatured: false,
         });
         newImagesPreview.forEach(revokePreviewUrl);
@@ -241,7 +304,7 @@ export default function ProductsAdmin() {
     setEditingProduct({
       ...product,
       sizes: Array.isArray(product.size) ? product.size.join(", ") : product.size,
-      colors: Array.isArray(product.colors) ? product.colors.join(", ") : product.colors,
+      colors: normalizeProductColors(product.colors),
     });
     setEditingImages([]);
     setEditingImagesPreview([]);
@@ -272,7 +335,7 @@ export default function ProductsAdmin() {
 
       // Handle arrays for sizes and colors
       const sizesArray = editingProduct.sizes ? editingProduct.sizes.split(",").map(s => s.trim()) : [];
-      const colorsArray = editingProduct.colors ? editingProduct.colors.split(",").map(c => c.trim()) : [];
+      const colorsArray = normalizeProductColors(editingProduct.colors);
 
       formData.append("sizes", JSON.stringify(sizesArray));
       formData.append("colors", JSON.stringify(colorsArray));
@@ -393,12 +456,10 @@ export default function ProductsAdmin() {
             value={newProduct.sizes}
             onChange={(e) => setNewProduct({ ...newProduct, sizes: e.target.value })}
           />
-          <input
-            type="text"
-            placeholder="الألوان (مفصولة بفاصلة)"
-            className="border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            value={newProduct.colors}
-            onChange={(e) => setNewProduct({ ...newProduct, colors: e.target.value })}
+          <ColorPalette
+            label="الألوان المتاحة"
+            colors={newProduct.colors}
+            onChange={(colors) => setNewProduct({ ...newProduct, colors })}
           />
           <div className="flex items-center gap-2">
             <input
@@ -477,6 +538,7 @@ export default function ProductsAdmin() {
               <th className="py-2 px-4 text-left">الاسم</th>
               <th className="py-2 px-4 text-left">السعر</th>
               <th className="py-2 px-4 text-left">التصنيف</th>
+              <th className="py-2 px-4 text-left">الألوان</th>
               <th className="py-2 px-4 text-left">الإجراءات</th>
             </tr>
           </thead>
@@ -539,6 +601,34 @@ export default function ProductsAdmin() {
                     </select>
                   ) : (
                     prod.category
+                  )}
+                </td>
+                <td className="py-2 px-4">
+                  {editingId === prod._id ? (
+                    <ColorPalette
+                      label="الألوان"
+                      colors={editingProduct.colors}
+                      onChange={(colors) =>
+                        setEditingProduct({ ...editingProduct, colors })
+                      }
+                      compact
+                    />
+                  ) : (
+                    <div className="flex min-w-32 flex-wrap gap-1.5">
+                      {normalizeProductColors(prod.colors).map((color) => (
+                        <span
+                          key={color}
+                          className="inline-flex items-center gap-1 rounded-full border border-gray-200 px-2 py-1 text-xs"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 rounded-full border border-black/15"
+                            style={{ backgroundColor: getProductColorValue(color) }}
+                          />
+                          {getProductColorLabel(color)}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </td>
                 <td className="py-2 px-4">
@@ -632,7 +722,7 @@ export default function ProductsAdmin() {
             ))}
             {products.length === 0 && (
               <tr>
-                <td colSpan="5" className="text-center py-8 text-gray-500">
+                <td colSpan="6" className="text-center py-8 text-gray-500">
                   لا توجد منتجات حالياً
                 </td>
               </tr>
