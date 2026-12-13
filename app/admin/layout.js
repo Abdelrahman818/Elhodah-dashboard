@@ -14,6 +14,7 @@ import {
   ShoppingBag,
   Truck,
   Users,
+  UserRound,
   X,
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
@@ -35,6 +36,12 @@ const navigationSections = [
       { name: "التصنيفات", icon: Boxes, href: "/admin/categories" },
       { name: "رسائل العملاء", icon: Mail, href: "/admin/contacts" },
       { name: "رسوم التوصيل", icon: Truck, href: "/admin/shipping-rates" },
+    ],
+  },
+  {
+    label: "الحساب",
+    items: [
+      { name: "ملفي الشخصي", icon: UserRound, href: "/admin/profile" },
     ],
   },
   {

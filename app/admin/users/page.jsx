@@ -1,18 +1,23 @@
 'use client';
 
 import { useCallback, useEffect, useState } from "react";
-import { Trash2, Edit, User, Loader2 } from "lucide-react";
+import { Trash2, User, Loader2, Search } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { adminFetch } from "@/lib/adminFetch";
 import { useConfirmation } from "@/components/ConfirmationDialog";
+import { useUser } from "@/context/UserContext";
 
 export default function UsersAdmin() {
   const { requestConfirmation, confirmationDialog } = useConfirmation();
+  const { user: currentUser } = useUser();
+  const isSuperAdmin = currentUser?.isSuperAdmin === true;
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
   const [newUser, setNewUser] = useState({
     name: "",
     email: "",
@@ -21,29 +26,32 @@ export default function UsersAdmin() {
   });
   const [creating, setCreating] = useState(false);
 
-  const [editingId, setEditingId] = useState(null);
-  const [editingUser, setEditingUser] = useState({ name: "", email: "" });
-
   const fetchUsers = useCallback(async (pageToLoad) => {
     try {
       setLoading(true);
-      const res = await adminFetch(`${endPoints.users}?page=${pageToLoad}&limit=25`, {
+      const params = new URLSearchParams({
+        page: String(pageToLoad),
+        limit: "25",
+      });
+      if (search.trim()) params.set("search", search.trim());
+      if (roleFilter !== "all") params.set("roleFilter", roleFilter);
+
+      const res = await adminFetch(`${endPoints.users}?${params}`, {
         credentials: 'include',
       });
       const json = await res.json();
-      if (json.successful) {
-        setUsers(json.data);
-        setHasMore(json.pagination?.hasMore === true);
-      } else {
-        toast.error(json.msg || "فشل تحميل المستخدمين");
+      if (!res.ok || !json.successful) {
+        throw new Error(json.msg || "فشل تحميل المستخدمين");
       }
+      setUsers(json.data);
+      setHasMore(json.pagination?.hasMore === true);
     } catch (err) {
       console.error("Fetch users error:", err);
-      toast.error("حدث خطأ ما");
+      toast.error(err.message || "حدث خطأ ما");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [roleFilter, search]);
 
   useEffect(() => {
     Promise.resolve().then(() => fetchUsers(page));
@@ -80,14 +88,6 @@ export default function UsersAdmin() {
     }
   };
 
-  const handleEdit = (user) => {
-    setEditingId(user._id);
-    setEditingUser({
-      name: user.name,
-      email: user.email,
-    });
-  };
-
   const handleRoleChange = async (user, isAdmin) => {
     const roleName = isAdmin ? "Admin" : "User";
     const confirmed = await requestConfirmation({
@@ -119,32 +119,6 @@ export default function UsersAdmin() {
     } catch (err) {
       toast.error("تعذر تحديث الصلاحية. أعد تحميل القائمة للتحقق من الحالة.");
       await fetchUsers(page);
-    }
-  };
-
-  const handleUpdate = async () => {
-    try {
-      const res = await adminFetch(`${endPoints.users}/${editingId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          name: editingUser.name,
-          email: editingUser.email,
-        }),
-      });
-      const json = await res.json();
-      if (json.successful) {
-        toast.success("تم تحديث بيانات المستخدم");
-        setUsers((current) => current.map((u) => (
-          u._id === editingId ? { ...u, ...editingUser } : u
-        )));
-        setEditingId(null);
-      } else {
-        toast.error(json.msg || "فشل التحديث");
-      }
-    } catch (err) {
-      toast.error("حدث خطأ");
     }
   };
 
@@ -219,17 +193,21 @@ export default function UsersAdmin() {
             className="rounded-lg border border-gray-300 px-3 py-2"
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
-          الدور
-          <select
-            value={newUser.role}
-            onChange={(event) => setNewUser({ ...newUser, role: event.target.value })}
-            className="rounded-lg border border-gray-300 px-3 py-2"
-          >
-            <option value="customer">مستخدم</option>
-            <option value="admin">مسؤول</option>
-          </select>
-        </label>
+        {isSuperAdmin ? (
+          <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+            الدور
+            <select
+              value={newUser.role}
+              onChange={(event) => setNewUser({ ...newUser, role: event.target.value })}
+              className="rounded-lg border border-gray-300 px-3 py-2"
+            >
+              <option value="customer">مستخدم</option>
+              <option value="admin">مسؤول</option>
+            </select>
+          </label>
+        ) : (
+          <p className="self-center text-sm text-gray-600">سيتم إنشاء حساب مستخدم</p>
+        )}
         <button
           type="submit"
           disabled={creating}
@@ -238,6 +216,42 @@ export default function UsersAdmin() {
           {creating ? "جارٍ إنشاء الحساب..." : "إنشاء الحساب"}
         </button>
       </form>
+
+      <div className="mb-4 flex flex-col gap-3 rounded-xl bg-white p-4 shadow-md sm:flex-row">
+        <label className="relative flex-1">
+          <span className="sr-only">ابحث بالاسم أو البريد الإلكتروني</span>
+          <Search
+            size={18}
+            aria-hidden="true"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+            placeholder="ابحث بالاسم أو البريد الإلكتروني"
+            className="w-full rounded-lg border border-gray-300 py-2 pl-3 pr-10"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          تصفية حسب الدور
+          <select
+            value={roleFilter}
+            onChange={(event) => {
+              setRoleFilter(event.target.value);
+              setPage(1);
+            }}
+            className="rounded-lg border border-gray-300 px-3 py-2"
+          >
+            <option value="all">كل الحسابات</option>
+            <option value="customer">المستخدمون</option>
+            <option value="admin">المسؤولون</option>
+          </select>
+        </label>
+      </div>
 
       <div className="bg-white shadow-md rounded-xl p-6 overflow-x-auto">
         {loading ? (
@@ -259,76 +273,38 @@ export default function UsersAdmin() {
                 <tr key={user._id} className="border-b hover:bg-gray-50">
                   <td className="py-2 px-4 flex items-center gap-2">
                     <User className="text-emerald-700" />
-                    {editingId === user._id ? (
-                      <input
-                        type="text"
-                        value={editingUser.name}
-                        onChange={(e) =>
-                          setEditingUser({ ...editingUser, name: e.target.value })
-                        }
-                        className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                      />
-                    ) : (
-                      user.name
-                    )}
+                    {user.name}
                   </td>
                   <td className="py-2 px-4">
-                    {editingId === user._id ? (
-                      <input
-                        type="email"
-                        value={editingUser.email}
-                        onChange={(e) =>
-                          setEditingUser({ ...editingUser, email: e.target.value })
-                        }
-                        className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                      />
-                    ) : (
-                      user.email
-                    )}
+                    {user.email}
                   </td>
                   <td className="py-2 px-4">
-                    <select
-                      aria-label={`صلاحية ${user.name || user.email}`}
-                      value={user.isAdmin ? "Admin" : "User"}
-                      onChange={(event) => handleRoleChange(user, event.target.value === "Admin")}
-                      className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                    >
-                      <option value="User">User</option>
-                      <option value="Admin">Admin</option>
-                    </select>
+                    {isSuperAdmin ? (
+                      <select
+                        aria-label={`صلاحية ${user.name || user.email}`}
+                        value={user.isAdmin ? "admin" : "customer"}
+                        onChange={(event) =>
+                          handleRoleChange(user, event.target.value === "admin")
+                        }
+                        className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
+                      >
+                        <option value="customer">مستخدم</option>
+                        <option value="admin">مسؤول</option>
+                      </select>
+                    ) : (
+                      <span>{user.isAdmin ? "مسؤول" : "مستخدم"}</span>
+                    )}
                   </td>
                   <td className="py-2 px-4">
                     <div className="flex gap-2">
-                      {editingId === user._id ? (
-                        <>
-                          <button
-                            onClick={handleUpdate}
-                            className="bg-green-600 text-white px-3 py-1 rounded-lg hover:bg-green-700 transition"
-                          >
-                            حفظ
-                          </button>
-                          <button
-                            onClick={() => setEditingId(null)}
-                            className="bg-gray-500 text-white px-3 py-1 rounded-lg hover:bg-gray-600 transition"
-                          >
-                            إلغاء
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => handleEdit(user)}
-                            className="bg-yellow-400 text-white px-3 py-1 rounded-lg hover:bg-yellow-500 transition flex items-center gap-1 text-sm"
-                          >
-                            <Edit size={16} /> تعديل
-                          </button>
-                          <button
-                            onClick={() => handleDelete(user._id)}
-                            className="bg-red-500 text-white px-3 py-1 rounded-lg hover:bg-red-600 transition flex items-center gap-1 text-sm"
-                          >
-                            <Trash2 size={16} /> حذف
-                          </button>
-                        </>
+                      {(isSuperAdmin || !user.isAdmin) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(user._id)}
+                          className="bg-red-500 text-white px-3 py-1 rounded-lg hover:bg-red-600 transition flex items-center gap-1 text-sm"
+                        >
+                          <Trash2 size={16} /> حذف
+                        </button>
                       )}
                     </div>
                   </td>

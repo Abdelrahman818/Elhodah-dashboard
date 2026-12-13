@@ -16,6 +16,8 @@ import { adminFetch } from "@/lib/adminFetch";
 
 const orderStatuses = {
   pending: { label: "قيد الانتظار", className: "is-pending" },
+  processing: { label: "قيد التجهيز", className: "is-processing" },
+  shipped: { label: "تم الشحن", className: "is-shipped" },
   "in delivery": { label: "قيد التوصيل", className: "is-delivery" },
   completed: { label: "مكتمل", className: "is-completed" },
   cancelled: { label: "ملغي", className: "is-cancelled" },

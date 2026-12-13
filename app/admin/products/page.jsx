@@ -465,6 +465,7 @@ export default function ProductsAdmin() {
           setPage((current) => current - 1);
         } else {
           setProducts((current) => current.filter((product) => product._id !== id));
+          await fetchData(page);
         }
         toast.success(json.cleanupPending
           ? "Product deleted; Cloudinary cleanup is pending"

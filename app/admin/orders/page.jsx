@@ -7,6 +7,14 @@ import { toast } from "react-hot-toast";
 import { adminFetch } from "@/lib/adminFetch";
 import { useConfirmation } from "@/components/ConfirmationDialog";
 
+const orderStatusLabels = {
+  pending: "قيد الانتظار",
+  processing: "قيد التجهيز",
+  shipped: "تم الشحن",
+  "in delivery": "قيد التوصيل",
+  cancelled: "ملغي",
+};
+
 export default function OrdersAdmin() {
   const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [orders, setOrders] = useState([]);
@@ -15,9 +23,10 @@ export default function OrdersAdmin() {
   const [hasMore, setHasMore] = useState(false);
 
   const allowedNextStatuses = {
-    pending: ["in delivery", "cancelled"],
-    "in delivery": ["completed", "cancelled"],
-    completed: [],
+    pending: ["processing", "cancelled"],
+    processing: ["shipped", "cancelled"],
+    shipped: ["in delivery", "cancelled"],
+    "in delivery": ["cancelled"],
     cancelled: [],
   };
 
@@ -103,8 +112,9 @@ export default function OrdersAdmin() {
   const statusColor = (status) => {
     switch (status) {
       case "pending": return "text-yellow-600";
+      case "processing": return "text-blue-700";
+      case "shipped": return "text-indigo-700";
       case "in delivery": return "text-emerald-700";
-      case "completed": return "text-green-600";
       case "cancelled": return "text-red-600";
       default: return "text-gray-600";
     }
@@ -153,17 +163,22 @@ export default function OrdersAdmin() {
                   </td>
                   <td className="py-2 px-4 whitespace-nowrap">{order.totalPrice} جنيه</td>
                   <td className={`py-2 px-4 font-medium`}>
-                    <select
-                      value={order.orderStatus}
-                      onChange={(e) => handleStatusChange(order._id, e.target.value)}
-                      className={`border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white ${statusColor(order.orderStatus)}`}
-                    >
-                      {[order.orderStatus, ...(allowedNextStatuses[order.orderStatus] || [])].map((status) => (
-                        <option key={status} value={status}>
-                          {status}
-                        </option>
-                      ))}
-                    </select>
+                    {order.orderStatus === "completed" ? (
+                      <span className="text-gray-600">تم التسليم (حالة قديمة)</span>
+                    ) : (
+                      <select
+                        aria-label={`حالة الطلب ${order.orderId || order._id}`}
+                        value={order.orderStatus}
+                        onChange={(e) => handleStatusChange(order._id, e.target.value)}
+                        className={`border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white ${statusColor(order.orderStatus)}`}
+                      >
+                        {[order.orderStatus, ...(allowedNextStatuses[order.orderStatus] || [])].map((status) => (
+                          <option key={status} value={status}>
+                            {orderStatusLabels[status] || status}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </td>
                   <td className="py-2 px-4 text-sm whitespace-nowrap">
                     {new Date(order.createdAt).toLocaleDateString('ar-EG')}

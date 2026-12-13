@@ -855,6 +855,16 @@ a {
   background: #f3eddc;
 }
 
+.dashboard-status.is-processing {
+  color: #305878;
+  background: #e7eef5;
+}
+
+.dashboard-status.is-shipped {
+  color: #4a4b83;
+  background: #ecebfa;
+}
+
 .dashboard-status.is-delivery {
   color: #315846;
   background: #e6eee8;

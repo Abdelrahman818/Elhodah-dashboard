@@ -11,20 +11,19 @@ existing shared API; it does not connect directly to MongoDB or Cloudinary.
 2. Install dependencies with `npm install`, then use `npm run dev`.
 
 The dashboard signs in through the API using an API-managed email/password
-account. The configured `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD`
-credentials create the first administrator on first login when no other admin
-exists. Administrators can create accounts and select their role from
-`/admin/users`; this route is protected by the API's current administrator role
-check. Add the exact HTTPS dashboard origin to the API's `FRONTEND_URL`
-allowlist. Never put MongoDB credentials, Cloudinary secrets, or the API
-signing secret in this project.
+account. The API bootstraps the configured `INITIAL_ADMIN_EMAIL` as its
+superadministrator on startup. Only this account can create or promote
+administrators; other administrators can create customer accounts. The user
+list supports searching and filtering, while profile changes are restricted
+to the signed-in account owner. Add the exact HTTPS dashboard origin to the
+API's `FRONTEND_URL` allowlist. Never put MongoDB credentials, Cloudinary
+secrets, or the API signing secret in this project.
 
-For the initial administrator, set `INITIAL_ADMIN_EMAIL` and
-`INITIAL_ADMIN_PASSWORD` in the API `.env` (the username is an email address).
-These credentials continue to authenticate the configured admin account after
-other admins are added, but can create that account only when no admin exists.
-A customer account with the configured email is never promoted automatically.
-Keep the credentials private and use a unique password of at least 12 characters.
+For the initial superadministrator, set `INITIAL_ADMIN_EMAIL` and
+`INITIAL_ADMIN_PASSWORD` in the API environment (the username is an email
+address). A customer account with the configured email is never promoted
+automatically; the API refuses to start until the conflict is resolved. Keep
+the credentials private and use a unique password of at least 12 characters.
 
 The `/admin/contacts` page is currently a UI-only stub; it is not yet connected
 to the API's protected contact-management endpoints.
