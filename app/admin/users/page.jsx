@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from "react";
-import { Trash2, User, Loader2, Search } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { User, Loader2, Search, Ban, UserRoundCheck } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { adminFetch } from "@/lib/adminFetch";
@@ -17,24 +17,28 @@ export default function UsersAdmin() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const latestRequest = useRef(0);
   const [newUser, setNewUser] = useState({
     name: "",
     email: "",
     password: "",
-    role: "customer",
   });
   const [creating, setCreating] = useState(false);
 
   const fetchUsers = useCallback(async (pageToLoad) => {
+    const requestId = ++latestRequest.current;
     try {
       setLoading(true);
       const params = new URLSearchParams({
         page: String(pageToLoad),
         limit: "25",
       });
-      if (search.trim()) params.set("search", search.trim());
+      if (debouncedSearch) params.set("search", debouncedSearch);
       if (roleFilter !== "all") params.set("roleFilter", roleFilter);
+      if (statusFilter !== "all") params.set("statusFilter", statusFilter);
 
       const res = await adminFetch(`${endPoints.users}?${params}`, {
         credentials: 'include',
@@ -43,19 +47,28 @@ export default function UsersAdmin() {
       if (!res.ok || !json.successful) {
         throw new Error(json.msg || "فشل تحميل المستخدمين");
       }
-      setUsers(json.data);
-      setHasMore(json.pagination?.hasMore === true);
+      if (requestId === latestRequest.current) {
+        setUsers(json.data);
+        setHasMore(json.pagination?.hasMore === true);
+      }
     } catch (err) {
-      console.error("Fetch users error:", err);
-      toast.error(err.message || "حدث خطأ ما");
+      if (requestId === latestRequest.current) {
+        console.error("Fetch users error:", err);
+        toast.error(err.message || "حدث خطأ ما");
+      }
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
-  }, [roleFilter, search]);
+  }, [debouncedSearch, roleFilter, statusFilter]);
 
   useEffect(() => {
     Promise.resolve().then(() => fetchUsers(page));
   }, [fetchUsers, page]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const handleCreateUser = async (event) => {
     event.preventDefault();
@@ -68,7 +81,7 @@ export default function UsersAdmin() {
           name: newUser.name,
           email: newUser.email,
           password: newUser.password,
-          isAdmin: newUser.role === "admin",
+          role: "admin",
         }),
       });
       const json = await res.json();
@@ -77,7 +90,7 @@ export default function UsersAdmin() {
       }
 
       toast.success("تم إنشاء الحساب");
-      setNewUser({ name: "", email: "", password: "", role: "customer" });
+      setNewUser({ name: "", email: "", password: "" });
       setPage(1);
       await fetchUsers(1);
     } catch (error) {
@@ -88,8 +101,8 @@ export default function UsersAdmin() {
     }
   };
 
-  const handleRoleChange = async (user, isAdmin) => {
-    const roleName = isAdmin ? "Admin" : "User";
+  const handleRoleChange = async (user, role) => {
+    const roleName = role === "admin" ? "مسؤول" : "عميل";
     const confirmed = await requestConfirmation({
       title: "تأكيد تغيير الصلاحية",
       message: `هل تريد تغيير صلاحية هذا المستخدم إلى ${roleName}؟`,
@@ -103,7 +116,7 @@ export default function UsersAdmin() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ isAdmin }),
+        body: JSON.stringify({ role }),
       });
       const json = await res.json();
       if (!json.successful) {
@@ -113,7 +126,9 @@ export default function UsersAdmin() {
       }
 
       setUsers((current) => current.map((item) => (
-        item._id === user._id ? { ...item, isAdmin: json.data.isAdmin } : item
+        item._id === user._id
+          ? { ...item, role: json.data.role, isAdmin: json.data.isAdmin }
+          : item
       )));
       toast.success("تم تحديث الصلاحية وتسجيل التغيير");
     } catch (err) {
@@ -122,41 +137,46 @@ export default function UsersAdmin() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleStatusChange = async (user) => {
+    const nextStatus = user.isActive === false ? "active" : "suspended";
+    const action = nextStatus === "active" ? "إعادة تفعيل" : "إيقاف";
     const confirmed = await requestConfirmation({
-      title: "تأكيد حذف المستخدم",
-      message: "هل أنت متأكد من حذف هذا المستخدم؟",
-      confirmLabel: "حذف",
+      title: `تأكيد ${action} الحساب`,
+      message: `هل تريد ${action} حساب ${user.name || user.email}؟`,
+      confirmLabel: action,
       cancelLabel: "إلغاء",
-      variant: "danger",
+      variant: nextStatus === "suspended" ? "danger" : "default",
     });
     if (!confirmed) return;
     try {
-      const res = await adminFetch(`${endPoints.users}/${id}`, {
-        method: 'DELETE',
+      const res = await adminFetch(`${endPoints.users}/${user._id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        body: JSON.stringify({ status: nextStatus }),
       });
       const json = await res.json();
-      if (json.successful) {
-        toast.success("تم حذف المستخدم");
-        if (users.length === 1 && page > 1) {
-          setPage((current) => current - 1);
-        } else {
-          setUsers((current) => current.filter((u) => u._id !== id));
-        }
-      } else {
-        toast.error(json.msg || "فشل الحذف");
+      if (!res.ok || !json.successful) {
+        throw new Error(json.msg || "تعذر تحديث حالة الحساب");
       }
+      toast.success(nextStatus === "active" ? "تمت إعادة تفعيل الحساب" : "تم إيقاف الحساب");
+      await fetchUsers(page);
     } catch (err) {
-      toast.error("حدث خطأ");
+      console.error("Update user status error:", err);
+      toast.error(err.message || "تعذر تحديث حالة الحساب");
     }
   };
 
   return (
     <>
-      <h1 className="text-2xl font-bold mb-6">إدارة المستخدمين</h1>
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold">إدارة المستخدمين</h1>
+        <p className="mt-2 text-sm text-gray-600">
+          الأدوار: مدير عام، مسؤول، عميل. حساب المدير العام مهيأ من متغيرات البيئة ولا يظهر في القائمة.
+        </p>
+      </div>
 
-      <form onSubmit={handleCreateUser} className="mb-6 grid gap-4 rounded-xl bg-white p-6 shadow-md md:grid-cols-2">
+      {isSuperAdmin && <form onSubmit={handleCreateUser} className="mb-6 grid gap-4 rounded-xl bg-white p-6 shadow-md md:grid-cols-2">
         <h2 className="text-lg font-semibold md:col-span-2">إنشاء حساب جديد</h2>
         <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
           اسم المستخدم
@@ -193,21 +213,9 @@ export default function UsersAdmin() {
             className="rounded-lg border border-gray-300 px-3 py-2"
           />
         </label>
-        {isSuperAdmin ? (
-          <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
-            الدور
-            <select
-              value={newUser.role}
-              onChange={(event) => setNewUser({ ...newUser, role: event.target.value })}
-              className="rounded-lg border border-gray-300 px-3 py-2"
-            >
-              <option value="customer">مستخدم</option>
-              <option value="admin">مسؤول</option>
-            </select>
-          </label>
-        ) : (
-          <p className="self-center text-sm text-gray-600">سيتم إنشاء حساب مستخدم</p>
-        )}
+        <p className="self-center text-sm text-gray-600">
+          سيتم إنشاء حساب مسؤول. العملاء ينشئون حساباتهم من صفحة التسجيل.
+        </p>
         <button
           type="submit"
           disabled={creating}
@@ -215,7 +223,7 @@ export default function UsersAdmin() {
         >
           {creating ? "جارٍ إنشاء الحساب..." : "إنشاء الحساب"}
         </button>
-      </form>
+      </form>}
 
       <div className="mb-4 flex flex-col gap-3 rounded-xl bg-white p-4 shadow-md sm:flex-row">
         <label className="relative flex-1">
@@ -227,6 +235,7 @@ export default function UsersAdmin() {
           />
           <input
             type="search"
+            maxLength={100}
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
@@ -247,9 +256,24 @@ export default function UsersAdmin() {
             className="rounded-lg border border-gray-300 px-3 py-2"
           >
             <option value="all">كل الحسابات</option>
-            <option value="customer">المستخدمون</option>
-            <option value="admin">المسؤولون</option>
+              <option value="client">العملاء</option>
+              <option value="admin">المسؤولون</option>
           </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+            تصفية حسب الحالة
+            <select
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-gray-300 px-3 py-2"
+            >
+              <option value="all">كل الحالات</option>
+              <option value="active">نشط</option>
+              <option value="suspended">موقوف</option>
+            </select>
         </label>
       </div>
 
@@ -265,6 +289,7 @@ export default function UsersAdmin() {
                 <th className="py-2 px-4 text-left">الاسم</th>
                 <th className="py-2 px-4 text-left">البريد الإلكتروني</th>
                 <th className="py-2 px-4 text-left">الصلاحية</th>
+                <th className="py-2 px-4 text-left">الحالة</th>
                 <th className="py-2 px-4 text-left">الإجراءات</th>
               </tr>
             </thead>
@@ -282,28 +307,43 @@ export default function UsersAdmin() {
                     {isSuperAdmin ? (
                       <select
                         aria-label={`صلاحية ${user.name || user.email}`}
-                        value={user.isAdmin ? "admin" : "customer"}
+                        value={user.role || (user.isAdmin ? "admin" : "client")}
                         onChange={(event) =>
-                          handleRoleChange(user, event.target.value === "admin")
+                          handleRoleChange(user, event.target.value)
                         }
                         className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
                       >
-                        <option value="customer">مستخدم</option>
+                        <option value="client">عميل</option>
                         <option value="admin">مسؤول</option>
                       </select>
                     ) : (
-                      <span>{user.isAdmin ? "مسؤول" : "مستخدم"}</span>
+                      <span>{user.role === "admin" || user.isAdmin ? "مسؤول" : "عميل"}</span>
                     )}
                   </td>
                   <td className="py-2 px-4">
+                    <span className={`rounded-full px-2 py-1 text-xs ${
+                      user.isActive === false
+                        ? "bg-red-100 text-red-800"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}>
+                      {user.isActive === false ? "موقوف" : "نشط"}
+                    </span>
+                  </td>
+                  <td className="py-2 px-4">
                     <div className="flex gap-2">
-                      {(isSuperAdmin || !user.isAdmin) && (
+                      {(isSuperAdmin || user.role !== "admin") && (
                         <button
                           type="button"
-                          onClick={() => handleDelete(user._id)}
-                          className="bg-red-500 text-white px-3 py-1 rounded-lg hover:bg-red-600 transition flex items-center gap-1 text-sm"
+                          onClick={() => handleStatusChange(user)}
+                          className={`rounded-lg px-3 py-1 text-sm transition flex items-center gap-1 ${
+                            user.isActive === false
+                              ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
+                              : "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                          }`}
                         >
-                          <Trash2 size={16} /> حذف
+                          {user.isActive === false
+                            ? <><UserRoundCheck size={16} /> تفعيل</>
+                            : <><Ban size={16} /> إيقاف</>}
                         </button>
                       )}
                     </div>
@@ -312,7 +352,7 @@ export default function UsersAdmin() {
               ))}
               {users.length === 0 && (
                 <tr>
-                  <td colSpan="4" className="py-4 text-center text-gray-500">
+                  <td colSpan="5" className="py-4 text-center text-gray-500">
                     لا يوجد مستخدمين
                   </td>
                 </tr>

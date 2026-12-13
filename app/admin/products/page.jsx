@@ -147,8 +147,7 @@ export default function ProductsAdmin() {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
+  const [showCreateForm, setShowCreateForm] = useState(false);
 
   const [newProduct, setNewProduct] = useState({
     title: "",
@@ -188,27 +187,33 @@ export default function ProductsAdmin() {
   }, []);
 
   // Fetch products and categories
-  const fetchData = useCallback(async (pageToLoad) => {
+  const fetchData = useCallback(async () => {
     setError(null);
     try {
       setLoading(true);
-      const [productsRes, categoriesRes] = await Promise.all([
-        adminFetch(`${endPoints.products}?page=${pageToLoad}&limit=25`),
-        adminFetch(endPoints.categories())
-      ]);
-
-      const productsJson = await productsRes.json();
-      const categoriesJson = await categoriesRes.json();
-
-      if (!productsRes.ok || !productsJson.successful || !Array.isArray(productsJson.data)) {
-        throw new Error(productsJson.msg || "Failed to fetch products");
+      const allProducts = [];
+      let pageToLoad = 1;
+      let hasMore = true;
+      while (hasMore) {
+        const productsRes = await adminFetch(
+          `${endPoints.products}/admin/all?page=${pageToLoad}&limit=100`,
+        );
+        const productsJson = await productsRes.json();
+        if (!productsRes.ok || !productsJson.successful || !Array.isArray(productsJson.data)) {
+          throw new Error(productsJson.msg || "Failed to fetch products");
+        }
+        allProducts.push(...productsJson.data);
+        hasMore = productsJson.pagination?.hasMore === true;
+        pageToLoad += 1;
       }
+
+      const categoriesRes = await adminFetch(endPoints.categories("/admin/all"));
+      const categoriesJson = await categoriesRes.json();
       if (!categoriesRes.ok || !categoriesJson.successful || !Array.isArray(categoriesJson.data)) {
         throw new Error(categoriesJson.msg || "Failed to fetch categories");
       }
 
-      setProducts(productsJson.data);
-      setHasMore(productsJson.pagination?.hasMore === true);
+      setProducts(allProducts);
       setCategories(categoriesJson.data);
     } catch (err) {
       console.error(err);
@@ -219,8 +224,8 @@ export default function ProductsAdmin() {
   }, []);
 
   useEffect(() => {
-    Promise.resolve().then(() => fetchData(page));
-  }, [fetchData, page]);
+    Promise.resolve().then(fetchData);
+  }, [fetchData]);
 
   // Handle Image Selection
   const handleImageChange = (e, isEditing = false) => {
@@ -353,10 +358,11 @@ export default function ProductsAdmin() {
           colors: [],
           isFeatured: false,
         });
+        setShowCreateForm(false);
         newImagesPreview.forEach(revokePreviewUrl);
         setNewImages([]);
         setNewImagesPreview([]);
-        fetchData(page);
+        fetchData();
         toast.success("Product added successfully");
       } else {
         toast.error(json.msg || "Failed to add product");
@@ -428,7 +434,7 @@ export default function ProductsAdmin() {
 
       if (json.successful) {
         handleCancelEdit();
-        fetchData(page);
+        fetchData();
         toast.success(json.cleanupPending
           ? "Product updated; Cloudinary cleanup is pending"
           : "Product updated successfully");
@@ -438,6 +444,33 @@ export default function ProductsAdmin() {
     } catch (err) {
       console.error(err);
       toast.error("An error occurred");
+    }
+  };
+
+  const handleToggleProductFlag = async (product, field) => {
+    const nextValue = !product[field];
+    const formData = new FormData();
+    formData.append(field, String(nextValue));
+    try {
+      const response = await adminFetch(`${endPoints.products}/${product._id}`, {
+        method: "PATCH",
+        body: formData,
+        credentials: "include",
+      });
+      const json = await response.json();
+      if (!response.ok || !json.successful) {
+        throw new Error(json.msg || "Failed to update product status");
+      }
+      setProducts((current) => current.map((item) => (
+        item._id === product._id ? json.data : item
+      )));
+      const message = field === "stock"
+        ? (nextValue ? "Product marked in stock" : "Product marked sold out")
+        : (nextValue ? "Product enabled" : "Product disabled");
+      toast.success(message);
+    } catch (err) {
+      console.error(err);
+      toast.error(err.message || "Unable to update product status");
     }
   };
 
@@ -461,12 +494,8 @@ export default function ProductsAdmin() {
       const json = await res.json();
 
       if (json.successful) {
-        if (products.length === 1 && page > 1) {
-          setPage((current) => current - 1);
-        } else {
-          setProducts((current) => current.filter((product) => product._id !== id));
-          await fetchData(page);
-        }
+        setProducts((current) => current.filter((product) => product._id !== id));
+        await fetchData();
         toast.success(json.cleanupPending
           ? "Product deleted; Cloudinary cleanup is pending"
           : "Product deleted successfully");
@@ -483,17 +512,28 @@ export default function ProductsAdmin() {
 
   return (
     <>
-      <h1 className="text-2xl font-bold mb-6">إدارة المنتجات</h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">إدارة المنتجات</h1>
+        <button
+          type="button"
+          onClick={() => setShowCreateForm((open) => !open)}
+          aria-expanded={showCreateForm}
+          className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-white transition hover:bg-emerald-800"
+        >
+          {showCreateForm ? <X size={16} /> : <Plus size={16} />}
+          {showCreateForm ? "إلغاء" : "إضافة منتج"}
+        </button>
+      </div>
 
       {error && (
         <div className="admin-error-banner" role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => fetchData(page)}>إعادة المحاولة</button>
+          <button type="button" onClick={fetchData}>إعادة المحاولة</button>
         </div>
       )}
 
       {/* Add Product Form */}
-      <div className="bg-white p-6 rounded-xl shadow-md mb-6">
+      {showCreateForm && <div className="bg-white p-6 rounded-xl shadow-md mb-6">
         <h2 className="text-lg font-semibold mb-4">أضف منتج جديد</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
           <input
@@ -516,7 +556,7 @@ export default function ProductsAdmin() {
             onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })}
           >
             <option value="">اختر التصنيف</option>
-            {categories.map((cat) => (
+            {categories.filter((cat) => cat.isActive !== false).map((cat) => (
               <option key={cat._id} value={cat.name}>{cat.name}</option>
             ))}
           </select>
@@ -598,7 +638,7 @@ export default function ProductsAdmin() {
           <Plus size={16} />
           إضافة المنتج
         </button>
-      </div>
+      </div>}
 
       {/* Products Table */}
       <div className="bg-white shadow-md rounded-xl p-6 overflow-x-auto">
@@ -610,6 +650,7 @@ export default function ProductsAdmin() {
               <th className="py-2 px-4 text-left">السعر</th>
               <th className="py-2 px-4 text-left">التصنيف</th>
               <th className="py-2 px-4 text-left">الألوان</th>
+              <th className="py-2 px-4 text-left">الحالة</th>
               <th className="py-2 px-4 text-left">الإجراءات</th>
             </tr>
           </thead>
@@ -704,6 +745,24 @@ export default function ProductsAdmin() {
                   )}
                 </td>
                 <td className="py-2 px-4">
+                  <div className="flex min-w-32 flex-col gap-1">
+                    <span className={`w-fit rounded-full px-2 py-1 text-xs ${
+                      prod.isActive === false
+                        ? "bg-gray-100 text-gray-700"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}>
+                      {prod.isActive === false ? "معطل" : "نشط"}
+                    </span>
+                    <span className={`w-fit rounded-full px-2 py-1 text-xs ${
+                      prod.stock === false
+                        ? "bg-red-100 text-red-800"
+                        : "bg-blue-100 text-blue-800"
+                    }`}>
+                      {prod.stock === false ? "نفد المخزون" : "متوفر"}
+                    </span>
+                  </div>
+                </td>
+                <td className="py-2 px-4">
                   {editingId === prod._id ? (
                     <div className="flex flex-col gap-2">
                       <div className="flex gap-2">
@@ -774,7 +833,29 @@ export default function ProductsAdmin() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex gap-2">
+                    <div className="flex min-w-52 flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductFlag(prod, "isActive")}
+                        className={`rounded-lg px-3 py-1 text-sm transition ${
+                          prod.isActive === false
+                            ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
+                            : "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                        }`}
+                      >
+                        {prod.isActive === false ? "تفعيل" : "تعطيل"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductFlag(prod, "stock")}
+                        className={`rounded-lg px-3 py-1 text-sm transition ${
+                          prod.stock === false
+                            ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
+                            : "bg-red-100 text-red-900 hover:bg-red-200"
+                        }`}
+                      >
+                        {prod.stock === false ? "إعادة التوفر" : "نفد المخزون"}
+                      </button>
                       <button
                         onClick={() => handleEdit(prod)}
                         className="bg-yellow-400 text-white px-3 py-1 rounded-lg hover:bg-yellow-500 transition flex items-center gap-1 text-sm"
@@ -794,32 +875,14 @@ export default function ProductsAdmin() {
             ))}
             {products.length === 0 && (
               <tr>
-                <td colSpan="6" className="text-center py-8 text-gray-500">
+                <td colSpan="7" className="text-center py-8 text-gray-500">
                   لا توجد منتجات حالياً
                 </td>
               </tr>
             )}
           </tbody>
         </table>
-        <div className="mt-4 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-            disabled={page === 1 || loading}
-            className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            السابق
-          </button>
-          <span>الصفحة {page}</span>
-          <button
-            type="button"
-            onClick={() => setPage((current) => current + 1)}
-            disabled={!hasMore || loading}
-            className="rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            التالي
-          </button>
-        </div>
+        <p className="mt-4 text-sm text-gray-500">إجمالي المنتجات: {products.length}</p>
       </div>
       {confirmationDialog}
     </>

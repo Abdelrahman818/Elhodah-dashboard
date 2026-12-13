@@ -17,6 +17,7 @@ export default function CategoriesAdmin() {
   const [newCategory, setNewCategory] = useState("");
   const [newImage, setNewImage] = useState(null);
   const [newImagePreview, setNewImagePreview] = useState(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState("");
@@ -27,7 +28,7 @@ export default function CategoriesAdmin() {
     setLoading(true);
     setError(null);
     try {
-      const res = await adminFetch(endPoints.categories());
+      const res = await adminFetch(endPoints.categories("/admin/all"));
       const json = await res.json();
 
       if (!res.ok || !json.successful || !Array.isArray(json.data)) {
@@ -91,6 +92,7 @@ export default function CategoriesAdmin() {
         setNewCategory("");
         setNewImage(null);
         setNewImagePreview(null);
+        setShowCreateForm(false);
         // Refresh to get the correct image URL format if needed, or just rely on the response
         fetchCategories();
         toast.success("Category added successfully");
@@ -100,6 +102,29 @@ export default function CategoriesAdmin() {
     } catch (err) {
       console.error(err);
       toast.error("An error occurred");
+    }
+  };
+
+  const handleToggleActive = async (category) => {
+    try {
+      const formData = new FormData();
+      formData.append("status", category.isActive ? "inactive" : "active");
+      const res = await adminFetch(endPoints.categories(`/${category._id}`), {
+        method: "PATCH",
+        body: formData,
+        credentials: "include",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.successful) {
+        throw new Error(json.msg || "Failed to update category status");
+      }
+      setCategories((current) => current.map((item) => (
+        item._id === category._id ? json.data : item
+      )));
+      toast.success(category.isActive ? "Category disabled" : "Category enabled");
+    } catch (err) {
+      console.error(err);
+      toast.error(err.message || "Unable to update category status");
     }
   };
 
@@ -193,7 +218,18 @@ export default function CategoriesAdmin() {
 
   return (
     <>
-      <h1 className="text-2xl font-bold mb-6">إدارة التصنيفات</h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">إدارة التصنيفات</h1>
+        <button
+          type="button"
+          onClick={() => setShowCreateForm((open) => !open)}
+          aria-expanded={showCreateForm}
+          className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-white transition hover:bg-emerald-800"
+        >
+          {showCreateForm ? <X size={16} /> : <Plus size={16} />}
+          {showCreateForm ? "إلغاء" : "إضافة تصنيف"}
+        </button>
+      </div>
 
       {error && (
         <div className="admin-error-banner" role="alert">
@@ -203,7 +239,7 @@ export default function CategoriesAdmin() {
       )}
 
       {/* Add Category */}
-      <div className="bg-white p-6 rounded-xl shadow-md mb-6">
+      {showCreateForm && <div className="bg-white p-6 rounded-xl shadow-md mb-6">
         <h2 className="text-lg font-semibold mb-4">أضف تصنيف جديد</h2>
         <div className="flex flex-col gap-4">
           <div className="flex gap-4 flex-col sm:flex-row">
@@ -249,7 +285,7 @@ export default function CategoriesAdmin() {
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Categories Table */}
       <div className="bg-white shadow-md rounded-xl p-6 overflow-x-auto">
@@ -339,6 +375,17 @@ export default function CategoriesAdmin() {
                       </>
                     ) : (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(cat)}
+                          className={`px-3 py-1 rounded-lg transition text-sm ${
+                            cat.isActive
+                              ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                              : "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
+                          }`}
+                        >
+                          {cat.isActive ? "تعطيل" : "تفعيل"}
+                        </button>
                         <button
                           onClick={() => handleEdit(cat)}
                           className="bg-yellow-400 text-white px-3 py-1 rounded-lg hover:bg-yellow-500 transition flex items-center gap-1 text-sm"

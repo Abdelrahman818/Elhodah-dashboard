@@ -13,11 +13,13 @@ existing shared API; it does not connect directly to MongoDB or Cloudinary.
 The dashboard signs in through the API using an API-managed email/password
 account. The API bootstraps the configured `INITIAL_ADMIN_EMAIL` as its
 superadministrator on startup. Only this account can create or promote
-administrators; other administrators can create customer accounts. The user
-list supports searching and filtering, while profile changes are restricted
-to the signed-in account owner. Add the exact HTTPS dashboard origin to the
-API's `FRONTEND_URL` allowlist. Never put MongoDB credentials, Cloudinary
-secrets, or the API signing secret in this project.
+administrators. Customer accounts are created through guest registration;
+administrators cannot create accounts, while they can suspend or reactivate
+customers. The user list supports searching and role/status filtering, and
+profile changes are restricted to the signed-in account owner. Add the exact
+HTTPS dashboard origin to the API's `FRONTEND_URL` allowlist. Never put
+MongoDB credentials, Cloudinary secrets, or the API signing secret in this
+project.
 
 For the initial superadministrator, set `INITIAL_ADMIN_EMAIL` and
 `INITIAL_ADMIN_PASSWORD` in the API environment (the username is an email
