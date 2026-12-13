@@ -5,7 +5,7 @@ import { Trash2, Edit, Plus, Upload, X } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
-import { adminFetch } from "@/lib/adminFetch";
+import { adminFetch, readAdminResponse } from "@/lib/adminFetch";
 import { useConfirmation } from "@/components/ConfirmationDialog";
 
 export default function CategoriesAdmin() {
@@ -28,8 +28,8 @@ export default function CategoriesAdmin() {
     setLoading(true);
     setError(null);
     try {
-      const res = await adminFetch(endPoints.categories("/admin/all"));
-      const json = await res.json();
+      const res = await adminFetch(endPoints.categories());
+      const json = await readAdminResponse(res);
 
       if (!res.ok || !json.successful || !Array.isArray(json.data)) {
         throw new Error(json.msg || "Failed to fetch categories");

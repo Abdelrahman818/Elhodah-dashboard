@@ -27,8 +27,8 @@ address). A customer account with the configured email is never promoted
 automatically; the API refuses to start until the conflict is resolved. Keep
 the credentials private and use a unique password of at least 12 characters.
 
-The `/admin/contacts` page is currently a UI-only stub; it is not yet connected
-to the API's protected contact-management endpoints.
+The `/admin/contacts` page uses the API's protected contact-management
+endpoints and provides search, status filtering, and message details.
 
 The dashboard uses Next.js 16.5.0 and `eslint-config-next` 16.5.0. As of
 2026-12-06, both `npm audit` and `npm audit --omit=dev` report zero

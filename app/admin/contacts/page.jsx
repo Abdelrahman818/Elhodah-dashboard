@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Trash2, Mail, Loader2, Search, X } from "lucide-react";
+import { Trash2, Mail, Loader2, Search, X, Eye } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
-import { adminFetch } from "@/lib/adminFetch";
+import { adminFetch, readAdminResponse } from "@/lib/adminFetch";
 import { useConfirmation } from "@/components/ConfirmationDialog";
 
 export default function ContactAdmin() {
@@ -17,6 +17,7 @@ export default function ContactAdmin() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState("newest");
+  const [selectedContact, setSelectedContact] = useState(null);
 
   const fetchContacts = useCallback(async (pageToLoad, signal) => {
     try {
@@ -30,7 +31,7 @@ export default function ContactAdmin() {
       if (searchTerm) params.set("search", searchTerm);
 
       const response = await adminFetch(`${endPoints.contact}?${params}`, { signal });
-      const result = await response.json();
+      const result = await readAdminResponse(response);
       if (!response.ok || !result.successful || !Array.isArray(result.data)) {
         throw new Error(result.msg || "تعذر تحميل الرسائل");
       }
@@ -85,6 +86,7 @@ export default function ContactAdmin() {
       }
 
       toast.success("تم حذف الرسالة");
+      if (selectedContact?._id === id) setSelectedContact(null);
       if (contacts.length === 1 && page > 1) {
         setPage((current) => current - 1);
       } else if (hasMore) {
@@ -119,11 +121,23 @@ export default function ContactAdmin() {
           item._id === contact._id ? { ...item, isRead: true } : item
         )));
       }
+      setSelectedContact((current) => (
+        current?._id === contact._id ? { ...current, isRead: true } : current
+      ));
     } catch (error) {
       console.error("Contact message update failed:", error);
       toast.error("تعذر تحديث حالة الرسالة");
     }
   };
+
+  useEffect(() => {
+    if (!selectedContact) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setSelectedContact(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedContact]);
 
   return (
     <>
@@ -215,7 +229,18 @@ export default function ContactAdmin() {
                     <td className="py-2 px-4">{contact.email}</td>
                     <td className="py-2 px-4">
                       <div className="font-medium">{contact.subj}</div>
-                      <p className="max-w-xl whitespace-pre-wrap text-sm text-gray-600">{contact.msg}</p>
+                      <p className="text-sm text-gray-600">
+                        {[...(contact.msg || "")].slice(0, 20).join("")}
+                        {[...(contact.msg || "")].length > 20 ? "…" : ""}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedContact(contact)}
+                        className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+                      >
+                        <Eye size={15} aria-hidden="true" />
+                        قراءة المزيد
+                      </button>
                     </td>
                     <td className="py-2 px-4 whitespace-nowrap">
                       {contact.createdAt
@@ -281,6 +306,79 @@ export default function ContactAdmin() {
           </>
         )}
       </div>
+      {selectedContact && (
+        <div className="fixed inset-0 z-[90] flex justify-end bg-slate-950/40">
+          <button
+            type="button"
+            aria-label="إغلاق تفاصيل الرسالة"
+            className="absolute inset-0 cursor-default"
+            onClick={() => setSelectedContact(null)}
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="contact-detail-title"
+            className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-gray-200 pb-4">
+              <div>
+                <h2 id="contact-detail-title" className="text-xl font-bold text-gray-900">
+                  تفاصيل الرسالة
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {selectedContact.createdAt
+                    ? new Date(selectedContact.createdAt).toLocaleString("ar-EG")
+                    : "—"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedContact(null)}
+                aria-label="إغلاق"
+                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+
+            <dl className="grid gap-4 border-b border-gray-200 py-5 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs font-semibold uppercase text-gray-500">الاسم</dt>
+                <dd className="mt-1 text-gray-900">{selectedContact.name || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase text-gray-500">الهاتف</dt>
+                <dd className="mt-1 text-gray-900">{selectedContact.phone || "—"}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-semibold uppercase text-gray-500">البريد الإلكتروني</dt>
+                <dd className="mt-1 break-all text-gray-900">{selectedContact.email || "—"}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-semibold uppercase text-gray-500">الموضوع</dt>
+                <dd className="mt-1 text-gray-900">{selectedContact.subj || "—"}</dd>
+              </div>
+            </dl>
+
+            <section className="flex-1 py-5">
+              <h3 className="text-sm font-semibold text-gray-700">نص الرسالة</h3>
+              <p className="mt-2 whitespace-pre-wrap break-words leading-7 text-gray-800">
+                {selectedContact.msg || "لا يوجد نص للرسالة"}
+              </p>
+            </section>
+
+            {!selectedContact.isRead && (
+              <button
+                type="button"
+                onClick={() => handleMarkRead(selectedContact)}
+                className="w-full rounded-lg bg-emerald-700 px-4 py-3 font-medium text-white hover:bg-emerald-800"
+              >
+                تحديد كمقروءة
+              </button>
+            )}
+          </aside>
+        </div>
+      )}
       {confirmationDialog}
     </>
   );

@@ -5,7 +5,7 @@ import { Trash2, Edit, Plus, Upload, X } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
-import { adminFetch } from "@/lib/adminFetch";
+import { adminFetch, readAdminResponse } from "@/lib/adminFetch";
 import {
   createCustomProductColor,
   getProductColorLabel,
@@ -196,9 +196,9 @@ export default function ProductsAdmin() {
       let hasMore = true;
       while (hasMore) {
         const productsRes = await adminFetch(
-          `${endPoints.products}/admin/all?page=${pageToLoad}&limit=100`,
+          `${endPoints.products}?page=${pageToLoad}&limit=100`,
         );
-        const productsJson = await productsRes.json();
+        const productsJson = await readAdminResponse(productsRes);
         if (!productsRes.ok || !productsJson.successful || !Array.isArray(productsJson.data)) {
           throw new Error(productsJson.msg || "Failed to fetch products");
         }
@@ -207,8 +207,8 @@ export default function ProductsAdmin() {
         pageToLoad += 1;
       }
 
-      const categoriesRes = await adminFetch(endPoints.categories("/admin/all"));
-      const categoriesJson = await categoriesRes.json();
+      const categoriesRes = await adminFetch(endPoints.categories());
+      const categoriesJson = await readAdminResponse(categoriesRes);
       if (!categoriesRes.ok || !categoriesJson.successful || !Array.isArray(categoriesJson.data)) {
         throw new Error(categoriesJson.msg || "Failed to fetch categories");
       }
