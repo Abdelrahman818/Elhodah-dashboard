@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useState, useEffect, useRef } from "react";
-import { Trash2, Edit, Plus, Upload, X } from "lucide-react";
+import Image from "next/image";
+import { Trash2, Edit, Plus, Upload, X, Save, Eye, ImagePlus } from "lucide-react";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
@@ -167,6 +168,9 @@ export default function ProductsAdmin() {
   const [editingImagesPreview, setEditingImagesPreview] = useState([]);
   const [replacementImage, setReplacementImage] = useState(null);
   const [replacementImageIndex, setReplacementImageIndex] = useState(null);
+  const [replacementImagePreview, setReplacementImagePreview] = useState("");
+  const [editingPreviewIndex, setEditingPreviewIndex] = useState(0);
+  const [isUpdating, setIsUpdating] = useState(false);
   const activePreviewUrls = useRef(new Set());
 
   const createPreviewUrl = (file) => {
@@ -235,11 +239,15 @@ export default function ProductsAdmin() {
       if (isEditing) {
         setEditingImages([...editingImages, ...files]);
         setEditingImagesPreview([...editingImagesPreview, ...previews]);
+        if ((editingProduct.images?.length || 0) === 0 && editingImages.length === 0) {
+          setEditingPreviewIndex(0);
+        }
       } else {
         setNewImages([...newImages, ...files]);
         setNewImagesPreview([...newImagesPreview, ...previews]);
       }
     }
+    e.target.value = "";
   };
 
   const removeNewImage = (index) => {
@@ -262,14 +270,26 @@ export default function ProductsAdmin() {
     const updatedPreviews = [...editingImagesPreview];
     updatedPreviews.splice(index, 1);
     setEditingImagesPreview(updatedPreviews);
+    const removedPreviewIndex = (editingProduct.images?.length || 0) + index;
+    setEditingPreviewIndex((current) => (
+      current === removedPreviewIndex
+        ? Math.max(0, removedPreviewIndex - 1)
+        : current > removedPreviewIndex
+          ? current - 1
+          : current
+    ));
   };
 
   const handleReplacementImageChange = (event, index) => {
     const file = event.target.files?.[0];
     if (file) {
+      revokePreviewUrl(replacementImagePreview);
+      setReplacementImagePreview(createPreviewUrl(file));
       setReplacementImage(file);
       setReplacementImageIndex(index);
+      setEditingPreviewIndex(index);
     }
+    event.target.value = "";
   };
 
   const handleDeleteImage = async (productId, index) => {
@@ -298,9 +318,14 @@ export default function ProductsAdmin() {
       )));
       if (editingId === productId) {
         setEditingProduct((current) => ({ ...current, ...json.data }));
+        setEditingPreviewIndex((current) => (
+          current === index ? Math.max(0, index - 1) : current > index ? current - 1 : current
+        ));
         if (replacementImageIndex === index) {
+          revokePreviewUrl(replacementImagePreview);
           setReplacementImage(null);
           setReplacementImageIndex(null);
+          setReplacementImagePreview("");
         } else if (replacementImageIndex > index) {
           setReplacementImageIndex(replacementImageIndex - 1);
         }
@@ -376,6 +401,7 @@ export default function ProductsAdmin() {
   // Start Editing
   const handleEdit = (product) => {
     editingImagesPreview.forEach(revokePreviewUrl);
+    revokePreviewUrl(replacementImagePreview);
     setEditingId(product._id);
     setEditingProduct({
       ...product,
@@ -386,21 +412,32 @@ export default function ProductsAdmin() {
     setEditingImagesPreview([]);
     setReplacementImage(null);
     setReplacementImageIndex(null);
+    setReplacementImagePreview("");
+    setEditingPreviewIndex(0);
   };
 
   // Cancel Editing
   const handleCancelEdit = () => {
     editingImagesPreview.forEach(revokePreviewUrl);
+    revokePreviewUrl(replacementImagePreview);
     setEditingId(null);
     setEditingProduct(null);
     setEditingImages([]);
     setEditingImagesPreview([]);
     setReplacementImage(null);
     setReplacementImageIndex(null);
+    setReplacementImagePreview("");
+    setEditingPreviewIndex(0);
   };
 
   // Update Product
   const handleUpdate = async () => {
+    if (!editingProduct || isUpdating) return;
+    if (!editingProduct.title?.trim() || !editingProduct.price || !editingProduct.category) {
+      toast.error("يرجى إدخال اسم المنتج والسعر والتصنيف");
+      return;
+    }
+    setIsUpdating(true);
     try {
       const formData = new FormData();
       formData.append("title", editingProduct.title);
@@ -444,6 +481,8 @@ export default function ProductsAdmin() {
     } catch (err) {
       console.error(err);
       toast.error("An error occurred");
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -507,6 +546,20 @@ export default function ProductsAdmin() {
       toast.error("An error occurred");
     }
   };
+
+  const editingPreviewImages = editingProduct
+    ? [
+        ...(editingProduct.images || []).map((image, index) => (
+          replacementImageIndex === index && replacementImagePreview
+            ? replacementImagePreview
+            : getImageUrl(image, 720) || CATALOG_IMAGE_FALLBACK
+        )),
+        ...editingImagesPreview,
+      ]
+    : [];
+  const selectedEditingPreview = editingPreviewImages[editingPreviewIndex]
+    || editingPreviewImages[0]
+    || CATALOG_IMAGE_FALLBACK;
 
   if (loading) return <div className="p-6">Loading...</div>;
 
@@ -640,6 +693,367 @@ export default function ProductsAdmin() {
         </button>
       </div>}
 
+      {editingProduct && (
+        <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-product-title"
+            dir="rtl"
+            className="mx-auto max-w-7xl overflow-hidden rounded-2xl bg-gray-50 shadow-2xl"
+          >
+            <header className="flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-5 py-4 sm:px-7">
+              <div className="min-w-0">
+                <p className="mb-1 text-xs font-semibold tracking-wide text-emerald-700">إدارة المنتجات / تعديل</p>
+                <h2 id="edit-product-title" className="truncate text-xl font-bold text-gray-900 sm:text-2xl">
+                  تعديل بيانات المنتج
+                </h2>
+                <p className="mt-1 truncate text-sm text-gray-500">{editingProduct.title || "منتج جديد"}</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                disabled={isUpdating}
+                aria-label="إغلاق محرر المنتج"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </header>
+
+            <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)]">
+              <aside className="order-1 min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+                <div className="mb-4 flex items-center gap-2">
+                  <Eye size={18} className="text-emerald-700" aria-hidden="true" />
+                  <div>
+                    <h3 className="font-bold text-gray-900">معاينة العميل</h3>
+                    <p className="text-xs text-gray-500">تتحدث مباشرة مع تغييراتك</p>
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-gray-100 bg-white">
+                  <div className="relative aspect-[4/3] bg-gray-50">
+                    <Image
+                      src={selectedEditingPreview}
+                      alt={editingProduct.title || "معاينة المنتج"}
+                      fill
+                      sizes="(max-width: 1024px) 100vw, 45vw"
+                      unoptimized
+                      className="object-contain"
+                      onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
+                    />
+                    {editingProduct.isFeatured && (
+                      <span className="absolute right-3 top-3 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
+                        منتج مميز
+                      </span>
+                    )}
+                  </div>
+                  {editingPreviewImages.length > 1 && (
+                    <div className="flex gap-2 overflow-x-auto border-t border-gray-100 p-3">
+                      {editingPreviewImages.map((src, index) => (
+                        <button
+                          key={`${src}-${index}`}
+                          type="button"
+                          onClick={() => setEditingPreviewIndex(index)}
+                          aria-label={`معاينة الصورة ${index + 1}`}
+                          aria-pressed={editingPreviewIndex === index}
+                          className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 bg-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                            editingPreviewIndex === index ? "border-emerald-700" : "border-gray-200"
+                          }`}
+                        >
+                          <Image
+                            src={src}
+                            alt=""
+                            fill
+                            sizes="56px"
+                            unoptimized
+                            className="object-cover"
+                            onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="space-y-3 p-4">
+                    <p className="text-sm font-medium text-gray-500">{editingProduct.category || "التصنيف"}</p>
+                    <h3 className="text-xl font-bold text-gray-900">
+                      {editingProduct.title || "اسم المنتج"}
+                    </h3>
+                    <p className="line-clamp-4 whitespace-pre-wrap text-sm leading-6 text-gray-600">
+                      {editingProduct.desc || "أضف وصفاً ليساعد العميل على معرفة تفاصيل المنتج."}
+                    </p>
+                    <p className="text-xl font-bold text-emerald-800">
+                      {(editingProduct.salePrice ?? editingProduct.price)
+                        ? `${editingProduct.salePrice ?? editingProduct.price} جنيه`
+                        : "السعر"}
+                    </p>
+                    {editingProduct.sizes && (
+                      <div className="flex flex-wrap gap-2">
+                        {editingProduct.sizes.split(",").map((size) => size.trim()).filter(Boolean).map((size) => (
+                          <span key={size} className="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-700">
+                            {size}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {editingProduct.colors?.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {editingProduct.colors.map((color) => (
+                          <span
+                            key={color}
+                            title={getProductColorLabel(color)}
+                            className="h-6 w-6 rounded-full border border-black/15"
+                            style={{ backgroundColor: getProductColorValue(color) }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        editingProduct.isActive === false
+                          ? "bg-gray-100 text-gray-700"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}>
+                        {editingProduct.isActive === false ? "غير منشور" : "متاح للعرض"}
+                      </span>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        editingProduct.stock === false
+                          ? "bg-red-100 text-red-800"
+                          : "bg-blue-100 text-blue-800"
+                      }`}>
+                        {editingProduct.stock === false ? "نفد المخزون" : "متوفر"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+
+              <div className="order-2 min-w-0 space-y-5">
+                <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+                  <div className="mb-4">
+                    <h3 className="font-bold text-gray-900">بيانات المنتج</h3>
+                    <p className="mt-1 text-xs text-gray-500">عدّل المعلومات وشاهد أثرها في المعاينة مباشرة.</p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
+                      اسم المنتج
+                      <input
+                        type="text"
+                        required
+                        value={editingProduct.title}
+                        onChange={(event) => setEditingProduct({ ...editingProduct, title: event.target.value })}
+                        className="rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
+                      السعر
+                      <div className="relative">
+                        <input
+                          type="number"
+                          required
+                          min="0"
+                          step="0.01"
+                          value={editingProduct.price}
+                          onChange={(event) => setEditingProduct({ ...editingProduct, price: event.target.value })}
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 pl-14 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+                        />
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500">جنيه</span>
+                      </div>
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
+                      التصنيف
+                      <select
+                        required
+                        value={editingProduct.category}
+                        onChange={(event) => setEditingProduct({ ...editingProduct, category: event.target.value })}
+                        className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+                      >
+                        <option value="">اختر التصنيف</option>
+                        {categories.map((category) => (
+                          <option key={category._id} value={category.name}>{category.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
+                      المقاسات
+                      <input
+                        type="text"
+                        value={editingProduct.sizes || ""}
+                        onChange={(event) => setEditingProduct({ ...editingProduct, sizes: event.target.value })}
+                        placeholder="مثال: مفرد، مزدوج، كينج"
+                        className="rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700 sm:col-span-2">
+                      وصف المنتج
+                      <textarea
+                        rows={4}
+                        value={editingProduct.desc || ""}
+                        onChange={(event) => setEditingProduct({ ...editingProduct, desc: event.target.value })}
+                        className="resize-y rounded-lg border border-gray-300 px-3 py-2.5 leading-6 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+                      />
+                    </label>
+                    <div className="sm:col-span-2">
+                      <ColorPalette
+                        label="الألوان المتاحة"
+                        colors={editingProduct.colors}
+                        onChange={(colors) => setEditingProduct({ ...editingProduct, colors })}
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-sm text-gray-700 sm:col-span-2">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingProduct.isFeatured)}
+                        onChange={(event) => setEditingProduct({ ...editingProduct, isFeatured: event.target.checked })}
+                        className="h-4 w-4 rounded border-gray-300 accent-emerald-700"
+                      />
+                      إظهار المنتج ضمن المنتجات المميزة
+                    </label>
+                  </div>
+                </section>
+
+                <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-gray-900">صور المنتج</h3>
+                      <p className="mt-1 text-xs text-gray-500">استبدل الصور الحالية أو أضف صوراً جديدة.</p>
+                    </div>
+                    <label
+                      htmlFor="edit-product-images"
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-700 px-3 py-2 text-sm font-medium text-emerald-800 transition hover:bg-emerald-50"
+                    >
+                      <ImagePlus size={16} aria-hidden="true" />
+                      إضافة صور
+                    </label>
+                    <input
+                      id="edit-product-images"
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(event) => handleImageChange(event, true)}
+                      className="sr-only"
+                    />
+                  </div>
+
+                  {editingPreviewImages.length > 0 ? (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      {editingPreviewImages.map((src, index) => {
+                        const isNewImage = index >= (editingProduct.images?.length || 0);
+                        const newImageIndex = index - (editingProduct.images?.length || 0);
+                        return (
+                          <div
+                            key={`${src}-${index}`}
+                            className={`overflow-hidden rounded-xl border bg-white ${
+                              editingPreviewIndex === index ? "border-emerald-700 ring-2 ring-emerald-700/15" : "border-gray-200"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setEditingPreviewIndex(index)}
+                              aria-label={`اختيار الصورة ${index + 1} للمعاينة`}
+                              aria-pressed={editingPreviewIndex === index}
+                              className="relative block aspect-[4/3] w-full bg-gray-50"
+                            >
+                              <Image
+                                src={src}
+                                alt=""
+                                fill
+                                sizes="(max-width: 640px) 50vw, 33vw"
+                                unoptimized
+                                className="object-cover"
+                                onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
+                              />
+                              {replacementImageIndex === index && replacementImage && (
+                                <span className="absolute bottom-2 right-2 rounded-full bg-emerald-800 px-2 py-1 text-[10px] font-medium text-white">
+                                  صورة بديلة
+                                </span>
+                              )}
+                              {isNewImage && (
+                                <span className="absolute bottom-2 right-2 rounded-full bg-blue-800 px-2 py-1 text-[10px] font-medium text-white">
+                                  صورة جديدة
+                                </span>
+                              )}
+                            </button>
+                            <div className="flex items-center justify-between gap-2 p-2">
+                              <span className="truncate text-xs text-gray-600">صورة {index + 1}</span>
+                              {isNewImage ? (
+                                <button
+                                  type="button"
+                                  onClick={() => removeEditingImage(newImageIndex)}
+                                  aria-label={`إزالة الصورة الجديدة ${newImageIndex + 1}`}
+                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 transition hover:bg-red-50"
+                                >
+                                  <X size={16} aria-hidden="true" />
+                                </button>
+                              ) : (
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <label
+                                    className="flex h-8 cursor-pointer items-center rounded-lg px-2 text-xs font-medium text-emerald-800 transition hover:bg-emerald-50"
+                                    title="استبدال هذه الصورة"
+                                  >
+                                    استبدال
+                                    <input
+                                      type="file"
+                                      accept="image/jpeg,image/png,image/webp"
+                                      onChange={(event) => handleReplacementImageChange(event, index)}
+                                      className="sr-only"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteImage(editingId, index)}
+                                    aria-label={`حذف الصورة ${index + 1}`}
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition hover:bg-red-50"
+                                  >
+                                    <Trash2 size={15} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <label
+                      htmlFor="edit-product-images"
+                      className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 px-4 py-8 text-center transition hover:border-emerald-600 hover:bg-emerald-50/40"
+                    >
+                      <Upload size={24} className="mb-2 text-emerald-700" aria-hidden="true" />
+                      <span className="text-sm font-semibold text-gray-800">ارفع صور المنتج</span>
+                      <span className="mt-1 text-xs text-gray-500">JPEG أو PNG أو WebP</span>
+                    </label>
+                  )}
+                </section>
+              </div>
+            </div>
+
+            <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-white px-5 py-4 sm:px-7">
+              <p className="text-xs text-gray-500">المعاينة تعرض الشكل المتوقع للعميل وتتحدث مباشرة.</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  disabled={isUpdating}
+                  className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUpdate}
+                  disabled={isUpdating}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60"
+                >
+                  <Save size={16} aria-hidden="true" />
+                  {isUpdating ? "جارٍ الحفظ..." : "حفظ التعديلات"}
+                </button>
+              </div>
+            </footer>
+          </section>
+        </div>
+      )}
+
       {/* Products Table */}
       <div className="bg-white shadow-md rounded-xl p-6 overflow-x-auto">
         <table className="min-w-full border border-gray-200">
@@ -670,79 +1084,30 @@ export default function ProductsAdmin() {
                   )}
                 </td>
                 <td className="py-2 px-4">
-                  {editingId === prod._id ? (
-                    <input
-                      type="text"
-                      value={editingProduct.title}
-                      onChange={(e) =>
-                        setEditingProduct({ ...editingProduct, title: e.target.value })
-                      }
-                      className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                    />
-                  ) : (
-                    prod.title
-                  )}
+                  {prod.title}
                 </td>
                 <td className="py-2 px-4">
-                  {editingId === prod._id ? (
-                    <input
-                      type="number"
-                      value={editingProduct.price}
-                      onChange={(e) =>
-                        setEditingProduct({ ...editingProduct, price: e.target.value })
-                      }
-                      className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                    />
-                  ) : (
-                    prod.price + " جنيه"
-                  )}
+                  {prod.price} جنيه
                 </td>
                 <td className="py-2 px-4">
-                  {editingId === prod._id ? (
-                    <select
-                      value={editingProduct.category}
-                      onChange={(e) =>
-                        setEditingProduct({ ...editingProduct, category: e.target.value })
-                      }
-                      className="border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full"
-                    >
-                      <option value="">اختر التصنيف</option>
-                      {categories.map((cat) => (
-                        <option key={cat._id} value={cat.name}>{cat.name}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    prod.category
-                  )}
+                  {prod.category}
                 </td>
                 <td className="py-2 px-4">
-                  {editingId === prod._id ? (
-                    <ColorPalette
-                      key={editingId}
-                      label="الألوان"
-                      colors={editingProduct.colors}
-                      onChange={(colors) =>
-                        setEditingProduct({ ...editingProduct, colors })
-                      }
-                      compact
-                    />
-                  ) : (
-                    <div className="flex min-w-32 flex-wrap gap-1.5">
-                      {normalizeProductColors(prod.colors).map((color) => (
+                  <div className="flex min-w-32 flex-wrap gap-1.5">
+                    {normalizeProductColors(prod.colors).map((color) => (
+                      <span
+                        key={color}
+                        className="inline-flex items-center gap-1 rounded-full border border-gray-200 px-2 py-1 text-xs"
+                      >
                         <span
-                          key={color}
-                          className="inline-flex items-center gap-1 rounded-full border border-gray-200 px-2 py-1 text-xs"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="h-3.5 w-3.5 rounded-full border border-black/15"
-                            style={{ backgroundColor: getProductColorValue(color) }}
-                          />
-                          {getProductColorLabel(color)}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 rounded-full border border-black/15"
+                          style={{ backgroundColor: getProductColorValue(color) }}
+                        />
+                        {getProductColorLabel(color)}
+                      </span>
+                    ))}
+                  </div>
                 </td>
                 <td className="py-2 px-4">
                   <div className="flex min-w-32 flex-col gap-1">
@@ -763,113 +1128,44 @@ export default function ProductsAdmin() {
                   </div>
                 </td>
                 <td className="py-2 px-4">
-                  {editingId === prod._id ? (
-                    <div className="flex flex-col gap-2">
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleUpdate}
-                          className="bg-green-600 text-white px-3 py-1 rounded-lg hover:bg-green-700 transition text-sm"
-                        >
-                          حفظ
-                        </button>
-                        <button
-                          onClick={handleCancelEdit}
-                          className="bg-gray-500 text-white px-3 py-1 rounded-lg hover:bg-gray-600 transition text-sm"
-                        >
-                          إلغاء
-                        </button>
-                      </div>
-
-                      {/* Edit Images Section */}
-                      <div className="mt-2">
-                        <label className="text-xs font-semibold block mb-1">إضافة صور جديدة:</label>
-                        <input
-                          type="file"
-                          multiple
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={(e) => handleImageChange(e, true)}
-                          className="text-xs w-full"
-                        />
-                        {editingImagesPreview.length > 0 && (
-                          <div className="flex gap-1 mt-1 overflow-x-auto">
-                            {editingImagesPreview.map((src, idx) => (
-                              <img key={idx} src={src} alt={`New product image ${idx + 1}`} className="w-8 h-8 object-cover rounded border" />
-                            ))}
-                          </div>
-                        )}
-                        {editingProduct.images?.length > 0 && (
-                          <div className="mt-2">
-                            <label className="text-xs font-semibold block mb-1">الصور الحالية:</label>
-                            <div className="flex gap-2 overflow-x-auto pb-1">
-                              {editingProduct.images.map((image, index) => (
-                                <div key={`${image}-${index}`} className="flex flex-col items-center gap-1 shrink-0">
-                                  <img
-                                    src={getImageUrl(image, 96) || CATALOG_IMAGE_FALLBACK}
-                                    alt={`${editingProduct.title} ${index + 1}`}
-                                    className="w-12 h-12 object-cover rounded border"
-                                    onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
-                                  />
-                                  <label className="text-[10px] text-emerald-700 cursor-pointer">
-                                    {replacementImageIndex === index ? "جاهز للاستبدال" : "استبدال"}
-                                    <input
-                                      type="file"
-                                      accept="image/jpeg,image/png,image/webp"
-                                      className="hidden"
-                                      onChange={(event) => handleReplacementImageChange(event, index)}
-                                    />
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteImage(prod._id, index)}
-                                    className="text-red-600 text-[10px]"
-                                  >
-                                    حذف
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex min-w-52 flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProductFlag(prod, "isActive")}
-                        className={`rounded-lg px-3 py-1 text-sm transition ${
-                          prod.isActive === false
-                            ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
-                            : "bg-amber-100 text-amber-900 hover:bg-amber-200"
-                        }`}
-                      >
-                        {prod.isActive === false ? "تفعيل" : "تعطيل"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProductFlag(prod, "stock")}
-                        className={`rounded-lg px-3 py-1 text-sm transition ${
-                          prod.stock === false
-                            ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
-                            : "bg-red-100 text-red-900 hover:bg-red-200"
-                        }`}
-                      >
-                        {prod.stock === false ? "إعادة التوفر" : "نفد المخزون"}
-                      </button>
-                      <button
-                        onClick={() => handleEdit(prod)}
-                        className="bg-yellow-400 text-white px-3 py-1 rounded-lg hover:bg-yellow-500 transition flex items-center gap-1 text-sm"
-                      >
-                        <Edit size={14} /> تعديل
-                      </button>
-                      <button
-                        onClick={() => handleDelete(prod._id)}
-                        className="bg-red-500 text-white px-3 py-1 rounded-lg hover:bg-red-600 transition flex items-center gap-1 text-sm"
-                      >
-                        <Trash2 size={14} /> حذف
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex min-w-52 flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleProductFlag(prod, "isActive")}
+                      className={`rounded-lg px-3 py-1 text-sm transition ${
+                        prod.isActive === false
+                          ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
+                          : "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                      }`}
+                    >
+                      {prod.isActive === false ? "تفعيل" : "تعطيل"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleProductFlag(prod, "stock")}
+                      className={`rounded-lg px-3 py-1 text-sm transition ${
+                        prod.stock === false
+                          ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
+                          : "bg-red-100 text-red-900 hover:bg-red-200"
+                      }`}
+                    >
+                      {prod.stock === false ? "إعادة التوفر" : "نفد المخزون"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(prod)}
+                      className="flex items-center gap-1 rounded-lg bg-yellow-400 px-3 py-1 text-sm text-white transition hover:bg-yellow-500"
+                    >
+                      <Edit size={14} aria-hidden="true" /> تعديل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(prod._id)}
+                      className="flex items-center gap-1 rounded-lg bg-red-500 px-3 py-1 text-sm text-white transition hover:bg-red-600"
+                    >
+                      <Trash2 size={14} aria-hidden="true" /> حذف
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
