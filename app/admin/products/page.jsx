@@ -18,6 +18,8 @@ import {
 } from "@/lib/productColors.mjs";
 import { useConfirmation } from "@/components/ConfirmationDialog";
 
+const DEFAULT_PRODUCT_SIZES = ["100cm", "120cm", "160cm", "180cm"];
+
 function getSizes(value) {
   return [...new Set(
     String(value || "")
@@ -79,19 +81,101 @@ function SizePriceFields({
   onDefaultChange,
 }) {
   const sizes = getSizes(sizesValue);
+  const selectedSizes = new Set(sizes);
+  const customSizes = sizes.filter((size) => !DEFAULT_PRODUCT_SIZES.includes(size));
+  const [customSize, setCustomSize] = useState("");
+
+  const toggleSize = (size) => {
+    const nextSizes = selectedSizes.has(size)
+      ? sizes.filter((selectedSize) => selectedSize !== size)
+      : [...sizes, size];
+    onSizesChange(nextSizes.join(", "));
+  };
+
+  const addCustomSize = () => {
+    const normalizedSize = customSize.trim();
+    if (
+      !normalizedSize ||
+      sizes.some((size) => size.toLowerCase() === normalizedSize.toLowerCase())
+    ) return;
+
+    onSizesChange([...sizes, normalizedSize].join(", "));
+    setCustomSize("");
+  };
+  const hasDuplicateSize = customSize.trim() &&
+    sizes.some((size) => size.toLowerCase() === customSize.trim().toLowerCase());
 
   return (
     <div className="md:col-span-2 space-y-3">
-      <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
-        المقاسات (مفصولة بفاصلة)
-        <input
-          type="text"
-          value={sizesValue || ""}
-          onChange={(event) => onSizesChange(event.target.value)}
-          placeholder="مثال: مفرد، مزدوج، كينج"
-          className="rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
-        />
-      </label>
+      <fieldset className="rounded-lg border border-gray-200 bg-white p-3">
+        <legend className="px-1 text-sm font-semibold text-gray-700">المقاسات المتاحة</legend>
+        <div className="flex flex-wrap gap-2">
+          {DEFAULT_PRODUCT_SIZES.map((size) => {
+            const selected = selectedSizes.has(size);
+            return (
+              <button
+                key={size}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => toggleSize(size)}
+                className={`rounded-full border px-3 py-1.5 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                  selected
+                    ? "border-emerald-700 bg-emerald-50 text-emerald-900"
+                    : "border-gray-200 text-gray-700 hover:border-gray-400"
+                }`}
+              >
+                {size}
+              </button>
+            );
+          })}
+          {customSizes.map((size) => (
+            <button
+              key={size}
+              type="button"
+              aria-pressed="true"
+              aria-label={`إزالة المقاس المخصص ${size}`}
+              onClick={() => toggleSize(size)}
+              className="rounded-full border border-emerald-700 bg-emerald-50 px-3 py-1.5 text-sm text-emerald-900 transition hover:bg-red-50 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+              title="اضغط لإزالة المقاس"
+            >
+              {size} ×
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-gray-600">
+            مقاس مخصص جديد
+            <input
+              type="text"
+              value={customSize}
+              maxLength={40}
+              onChange={(event) => setCustomSize(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  addCustomSize();
+                }
+              }}
+              placeholder="مثال: 140cm"
+              className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={addCustomSize}
+            disabled={!customSize.trim() || Boolean(hasDuplicateSize)}
+            className="inline-flex h-9 items-center gap-1 rounded-md bg-emerald-700 px-3 text-xs font-medium text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus size={14} aria-hidden="true" />
+            إضافة مقاس
+          </button>
+        </div>
+        {hasDuplicateSize && (
+          <p role="status" className="mb-0 mt-1 text-xs text-amber-700">
+            هذا المقاس موجود بالفعل
+          </p>
+        )}
+      </fieldset>
       {sizes.length > 0 && (
         <fieldset className="rounded-lg border border-gray-200 p-3">
           <legend className="px-1 text-sm font-semibold text-gray-700">
@@ -1231,132 +1315,184 @@ export default function ProductsAdmin() {
         </div>
       )}
 
-      {/* Products Table */}
-      <div className="bg-white shadow-md rounded-xl p-6 overflow-x-auto">
-        <table className="min-w-full border border-gray-200">
-          <thead>
-            <tr className="bg-gray-100 text-gray-700">
-              <th className="py-2 px-4 text-left">الصورة</th>
-              <th className="py-2 px-4 text-left">الاسم</th>
-              <th className="py-2 px-4 text-left">السعر</th>
-              <th className="py-2 px-4 text-left">التصنيف</th>
-              <th className="py-2 px-4 text-left">الألوان</th>
-              <th className="py-2 px-4 text-left">الحالة</th>
-              <th className="py-2 px-4 text-left">الإجراءات</th>
-            </tr>
-          </thead>
-          <tbody>
-            {products.map((prod) => (
-              <tr key={prod._id} className="border-b hover:bg-gray-50">
-                <td className="py-2 px-4">
-                  {prod.images && prod.images.length > 0 ? (
-                    <img
-                      src={getImageUrl(prod.images[0], 96) || CATALOG_IMAGE_FALLBACK}
-                      alt={prod.title}
-                      className="w-12 h-12 object-cover rounded-lg border"
-                      onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
-                    />
-                  ) : (
-                    <div className="w-12 h-12 bg-gray-200 rounded-lg flex items-center justify-center text-xs text-gray-500">No Img</div>
-                  )}
-                </td>
-                <td className="py-2 px-4">
-                  {prod.title}
-                </td>
-                <td className="py-2 px-4">
-                  {prod.price} جنيه
-                </td>
-                <td className="py-2 px-4">
-                  {prod.category}
-                </td>
-                <td className="py-2 px-4">
-                  <div className="flex min-w-32 flex-wrap gap-1.5">
-                    {normalizeProductColors(prod.colors).map((color) => (
-                      <span
-                        key={color}
-                        className="inline-flex items-center gap-1 rounded-full border border-gray-200 px-2 py-1 text-xs"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-3.5 w-3.5 rounded-full border border-black/15"
-                          style={{ backgroundColor: getProductColorValue(color) }}
-                        />
-                        {getProductColorLabel(color)}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-                <td className="py-2 px-4">
-                  <div className="flex min-w-32 flex-col gap-1">
-                    <span className={`w-fit rounded-full px-2 py-1 text-xs ${
-                      prod.isActive === false
-                        ? "bg-gray-100 text-gray-700"
-                        : "bg-emerald-100 text-emerald-800"
-                    }`}>
-                      {prod.isActive === false ? "معطل" : "نشط"}
-                    </span>
-                    <span className={`w-fit rounded-full px-2 py-1 text-xs ${
-                      prod.stock === false
-                        ? "bg-red-100 text-red-800"
-                        : "bg-blue-100 text-blue-800"
-                    }`}>
-                      {prod.stock === false ? "نفد المخزون" : "متوفر"}
-                    </span>
-                  </div>
-                </td>
-                <td className="py-2 px-4">
-                  <div className="flex min-w-52 flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleProductFlag(prod, "isActive")}
-                      className={`rounded-lg px-3 py-1 text-sm transition ${
-                        prod.isActive === false
-                          ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
-                          : "bg-amber-100 text-amber-900 hover:bg-amber-200"
-                      }`}
-                    >
-                      {prod.isActive === false ? "تفعيل" : "تعطيل"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleProductFlag(prod, "stock")}
-                      className={`rounded-lg px-3 py-1 text-sm transition ${
-                        prod.stock === false
-                          ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
-                          : "bg-red-100 text-red-900 hover:bg-red-200"
-                      }`}
-                    >
-                      {prod.stock === false ? "إعادة التوفر" : "نفد المخزون"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(prod)}
-                      className="flex items-center gap-1 rounded-lg bg-yellow-400 px-3 py-1 text-sm text-white transition hover:bg-yellow-500"
-                    >
-                      <Edit size={14} aria-hidden="true" /> تعديل
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(prod._id)}
-                      className="flex items-center gap-1 rounded-lg bg-red-500 px-3 py-1 text-sm text-white transition hover:bg-red-600"
-                    >
-                      <Trash2 size={14} aria-hidden="true" /> حذف
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {products.length === 0 && (
+      <section
+        aria-labelledby="products-table-title"
+        className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
+      >
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 sm:px-6">
+          <div>
+            <h2 id="products-table-title" className="text-lg font-bold text-gray-900">
+              قائمة المنتجات
+            </h2>
+            <p className="mt-1 text-sm text-gray-500">
+              الأسعار المعروضة هي أسعار المقاس الافتراضي لكل منتج.
+            </p>
+          </div>
+          <span className="rounded-full bg-gray-100 px-3 py-1 text-sm font-semibold text-gray-700">
+            {products.length} منتج
+          </span>
+        </header>
+
+        <div className="overflow-x-auto">
+          <table dir="rtl" className="w-full min-w-[1120px] border-collapse text-right text-sm">
+            <caption className="sr-only">المنتجات وأسعارها ومقاساتها وحالتها وإجراءاتها</caption>
+            <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-semibold text-gray-600">
               <tr>
-                <td colSpan="7" className="text-center py-8 text-gray-500">
-                  لا توجد منتجات حالياً
-                </td>
+                {["الصورة", "اسم المنتج", "السعر الافتراضي", "التصنيف", "المقاسات", "الألوان", "الحالة", "الإجراءات"].map((heading) => (
+                  <th
+                    key={heading}
+                    scope="col"
+                    className="whitespace-nowrap border-b border-gray-200 px-4 py-3 first:pr-6 last:pl-6"
+                  >
+                    {heading}
+                  </th>
+                ))}
               </tr>
-            )}
-          </tbody>
-        </table>
-        <p className="mt-4 text-sm text-gray-500">إجمالي المنتجات: {products.length}</p>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {products.map((prod) => (
+                <tr
+                  key={prod._id}
+                  className="transition-colors odd:bg-white even:bg-gray-50/60 hover:bg-emerald-50/60"
+                >
+                  <td className="px-4 py-3 first:pr-6">
+                    {prod.images && prod.images.length > 0 ? (
+                      <img
+                        src={getImageUrl(prod.images[0], 96) || CATALOG_IMAGE_FALLBACK}
+                        alt={prod.title}
+                        className="h-14 w-14 rounded-lg border border-gray-200 bg-white object-cover shadow-sm"
+                        onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
+                      />
+                    ) : (
+                      <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 text-[10px] text-gray-400">
+                        بدون صورة
+                      </div>
+                    )}
+                  </td>
+                  <th scope="row" className="max-w-56 px-4 py-3 font-semibold text-gray-900">
+                    <span className="line-clamp-2">{prod.title}</span>
+                  </th>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    <span className="font-bold tabular-nums text-gray-900">{prod.price} جنيه</span>
+                    {prod.defaultSize && (
+                      <span className="mt-1 block text-xs font-medium text-emerald-700">
+                        مقاس {prod.defaultSize}
+                      </span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-gray-700">{prod.category}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex max-w-48 flex-wrap gap-1.5">
+                      {(prod.size || []).map((size) => (
+                        <span
+                          key={size}
+                          className={`rounded-md border px-2 py-1 text-xs ${
+                            size === prod.defaultSize
+                              ? "border-emerald-200 bg-emerald-50 font-semibold text-emerald-800"
+                              : "border-gray-200 bg-white text-gray-600"
+                          }`}
+                        >
+                          {size}
+                        </span>
+                      ))}
+                      {(!prod.size || prod.size.length === 0) && (
+                        <span className="text-gray-400">—</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    {normalizeProductColors(prod.colors).length > 0 ? (
+                      <div className="flex max-w-44 flex-wrap gap-1.5">
+                        {normalizeProductColors(prod.colors).map((color) => (
+                          <span
+                            key={color}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15"
+                              style={{ backgroundColor: getProductColorValue(color) }}
+                            />
+                            {getProductColorLabel(color)}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex min-w-28 flex-col items-start gap-1.5">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        prod.isActive === false
+                          ? "bg-gray-100 text-gray-700"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}>
+                        {prod.isActive === false ? "معطل" : "نشط"}
+                      </span>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        prod.stock === false
+                          ? "bg-red-100 text-red-800"
+                          : "bg-blue-100 text-blue-800"
+                      }`}>
+                        {prod.stock === false ? "نفد المخزون" : "متوفر"}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 last:pl-6">
+                    <div className="flex min-w-56 flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductFlag(prod, "isActive")}
+                        className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                          prod.isActive === false
+                            ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
+                            : "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                        }`}
+                      >
+                        {prod.isActive === false ? "تفعيل" : "تعطيل"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductFlag(prod, "stock")}
+                        className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                          prod.stock === false
+                            ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
+                            : "bg-red-100 text-red-900 hover:bg-red-200"
+                        }`}
+                      >
+                        {prod.stock === false ? "إعادة التوفر" : "نفد المخزون"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(prod)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-yellow-100 px-2.5 py-1.5 text-xs font-medium text-yellow-900 transition hover:bg-yellow-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                      >
+                        <Edit size={13} aria-hidden="true" /> تعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(prod._id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-2.5 py-1.5 text-xs font-medium text-red-900 transition hover:bg-red-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+                      >
+                        <Trash2 size={13} aria-hidden="true" /> حذف
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {products.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-6 py-14 text-center">
+                    <p className="font-semibold text-gray-700">لا توجد منتجات حالياً</p>
+                    <p className="mt-1 text-sm text-gray-500">أضف منتجاً جديداً لعرضه في هذه القائمة.</p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
       {confirmationDialog}
     </>
   );
