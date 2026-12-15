@@ -2,7 +2,18 @@
 
 import { useCallback, useState, useEffect, useRef } from "react";
 import Image from "next/image";
-import { Trash2, Edit, Plus, Upload, X, Save, Eye, ImagePlus } from "lucide-react";
+import {
+  Trash2,
+  Edit,
+  Plus,
+  Upload,
+  X,
+  Save,
+  Eye,
+  ImagePlus,
+  MoreVertical,
+} from "lucide-react";
+import { createPortal } from "react-dom";
 import { endPoints } from "@/config";
 import { toast } from "react-hot-toast";
 import { CATALOG_IMAGE_FALLBACK, getImageUrl } from "@/lib/imageUrl";
@@ -70,6 +81,147 @@ function isValidPrice(value) {
   return String(value ?? "").trim() !== "" &&
     Number.isFinite(Number(value)) &&
     Number(value) >= 0;
+}
+
+function getProductShowcaseUrl(productId) {
+  const storefrontUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL || "https://elhdoah.shop"
+  ).replace(/\/+$/, "");
+  return `${storefrontUrl}/shop/item/${encodeURIComponent(String(productId))}`;
+}
+
+function ProductActionsMenu({
+  product,
+  onToggleProductFlag,
+  onEdit,
+  onDelete,
+}) {
+  const [menuPosition, setMenuPosition] = useState(null);
+  const buttonRef = useRef(null);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuPosition) return undefined;
+
+    const closeOnOutsideClick = (event) => {
+      if (
+        menuRef.current?.contains(event.target) ||
+        buttonRef.current?.contains(event.target)
+      ) return;
+      setMenuPosition(null);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      setMenuPosition(null);
+      buttonRef.current?.focus();
+    };
+    const closeOnViewportChange = () => setMenuPosition(null);
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", closeOnViewportChange);
+    window.addEventListener("scroll", closeOnViewportChange, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", closeOnViewportChange);
+      window.removeEventListener("scroll", closeOnViewportChange, true);
+    };
+  }, [menuPosition]);
+
+  const toggleMenu = (event) => {
+    event.stopPropagation();
+    if (menuPosition) {
+      setMenuPosition(null);
+      return;
+    }
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const menuHeight = 220;
+    const below = bounds.bottom + 4;
+    const top = below + menuHeight <= window.innerHeight
+      ? below
+      : Math.max(8, bounds.top - menuHeight - 4);
+    setMenuPosition({
+      top,
+      right: Math.max(8, window.innerWidth - bounds.right),
+    });
+  };
+
+  const runAction = (action) => {
+    setMenuPosition(null);
+    action();
+  };
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-label={`إجراءات ${product.title}`}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menuPosition)}
+        onClick={toggleMenu}
+        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+      >
+        <MoreVertical size={18} aria-hidden="true" />
+      </button>
+      {menuPosition && typeof document !== "undefined" && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={`إجراءات ${product.title}`}
+          className="fixed z-[100] w-52 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl"
+          style={{ top: menuPosition.top, right: menuPosition.right }}
+        >
+          <a
+            href={getProductShowcaseUrl(product._id)}
+            role="menuitem"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-sm text-gray-700 transition hover:bg-gray-100 focus:bg-gray-100 focus:outline-none"
+          >
+            <Eye size={15} aria-hidden="true" />
+            عرض صفحة المنتج
+          </a>
+          <div className="my-1 border-t border-gray-100" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(() => onToggleProductFlag(product, "isActive"))}
+            className="w-full rounded-lg px-3 py-2 text-right text-sm text-gray-700 transition hover:bg-gray-100 focus:bg-gray-100 focus:outline-none"
+          >
+            {product.isActive === false ? "تفعيل المنتج" : "تعطيل المنتج"}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(() => onToggleProductFlag(product, "stock"))}
+            className="w-full rounded-lg px-3 py-2 text-right text-sm text-gray-700 transition hover:bg-gray-100 focus:bg-gray-100 focus:outline-none"
+          >
+            {product.stock === false ? "إعادة التوفر" : "تحديد كغير متوفر"}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(() => onEdit(product))}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-sm text-gray-700 transition hover:bg-gray-100 focus:bg-gray-100 focus:outline-none"
+          >
+            <Edit size={15} aria-hidden="true" />
+            تعديل المنتج
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(() => onDelete(product._id))}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-sm text-red-700 transition hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+          >
+            <Trash2 size={15} aria-hidden="true" />
+            حذف المنتج
+          </button>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
 }
 
 function SizePriceFields({
@@ -1325,7 +1477,7 @@ export default function ProductsAdmin() {
               قائمة المنتجات
             </h2>
             <p className="mt-1 text-sm text-gray-500">
-              الأسعار المعروضة هي أسعار المقاس الافتراضي لكل منتج.
+              اضغط على صف المنتج لعرضه في المتجر، أو افتح قائمة الإجراءات.
             </p>
           </div>
           <span className="rounded-full bg-gray-100 px-3 py-1 text-sm font-semibold text-gray-700">
@@ -1334,17 +1486,17 @@ export default function ProductsAdmin() {
         </header>
 
         <div className="overflow-x-auto">
-          <table dir="rtl" className="w-full min-w-[1120px] border-collapse text-right text-sm">
-            <caption className="sr-only">المنتجات وأسعارها ومقاساتها وحالتها وإجراءاتها</caption>
+          <table dir="rtl" className="w-full min-w-[680px] border-collapse text-right text-sm">
+            <caption className="sr-only">قائمة المنتجات مع السعر والحالة والإجراءات</caption>
             <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-semibold text-gray-600">
               <tr>
-                {["الصورة", "اسم المنتج", "السعر الافتراضي", "التصنيف", "المقاسات", "الألوان", "الحالة", "الإجراءات"].map((heading) => (
+                {["", "المنتج", "السعر الافتراضي", "الحالة", "الإجراءات"].map((heading, index) => (
                   <th
-                    key={heading}
+                    key={`${heading}-${index}`}
                     scope="col"
                     className="whitespace-nowrap border-b border-gray-200 px-4 py-3 first:pr-6 last:pl-6"
                   >
-                    {heading}
+                    {heading || <span className="sr-only">الصورة</span>}
                   </th>
                 ))}
               </tr>
@@ -1353,76 +1505,48 @@ export default function ProductsAdmin() {
               {products.map((prod) => (
                 <tr
                   key={prod._id}
-                  className="transition-colors odd:bg-white even:bg-gray-50/60 hover:bg-emerald-50/60"
+                  onClick={(event) => {
+                    if (event.target.closest("button, a")) return;
+                    window.location.assign(getProductShowcaseUrl(prod._id));
+                  }}
+                  className="cursor-pointer transition-colors odd:bg-white even:bg-gray-50/60 hover:bg-emerald-50/60"
                 >
-                  <td className="px-4 py-3 first:pr-6">
+                  <td className="px-4 py-2.5 first:pr-6">
                     {prod.images && prod.images.length > 0 ? (
                       <img
                         src={getImageUrl(prod.images[0], 96) || CATALOG_IMAGE_FALLBACK}
                         alt={prod.title}
-                        className="h-14 w-14 rounded-lg border border-gray-200 bg-white object-cover shadow-sm"
+                        className="h-11 w-11 rounded-lg border border-gray-200 bg-white object-cover shadow-sm"
                         onError={(event) => { event.currentTarget.src = CATALOG_IMAGE_FALLBACK; }}
                       />
                     ) : (
-                      <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 text-[10px] text-gray-400">
-                        بدون صورة
+                      <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 text-[9px] text-gray-400">
+                        —
                       </div>
                     )}
                   </td>
-                  <th scope="row" className="max-w-56 px-4 py-3 font-semibold text-gray-900">
-                    <span className="line-clamp-2">{prod.title}</span>
+                  <th scope="row" className="max-w-72 px-4 py-2.5 font-semibold text-gray-900">
+                    <a
+                      href={getProductShowcaseUrl(prod._id)}
+                      className="block truncate rounded-sm hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
+                      title={prod.title}
+                    >
+                      {prod.title}
+                    </a>
+                    <span className="mt-0.5 block truncate text-xs font-normal text-gray-500">
+                      {prod.category || "بدون تصنيف"}
+                    </span>
                   </th>
-                  <td className="whitespace-nowrap px-4 py-3">
+                  <td className="whitespace-nowrap px-4 py-2.5">
                     <span className="font-bold tabular-nums text-gray-900">{prod.price} جنيه</span>
                     {prod.defaultSize && (
-                      <span className="mt-1 block text-xs font-medium text-emerald-700">
-                        مقاس {prod.defaultSize}
+                      <span className="mr-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                        {prod.defaultSize}
                       </span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-gray-700">{prod.category}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex max-w-48 flex-wrap gap-1.5">
-                      {(prod.size || []).map((size) => (
-                        <span
-                          key={size}
-                          className={`rounded-md border px-2 py-1 text-xs ${
-                            size === prod.defaultSize
-                              ? "border-emerald-200 bg-emerald-50 font-semibold text-emerald-800"
-                              : "border-gray-200 bg-white text-gray-600"
-                          }`}
-                        >
-                          {size}
-                        </span>
-                      ))}
-                      {(!prod.size || prod.size.length === 0) && (
-                        <span className="text-gray-400">—</span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    {normalizeProductColors(prod.colors).length > 0 ? (
-                      <div className="flex max-w-44 flex-wrap gap-1.5">
-                        {normalizeProductColors(prod.colors).map((color) => (
-                          <span
-                            key={color}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15"
-                              style={{ backgroundColor: getProductColorValue(color) }}
-                            />
-                            {getProductColorLabel(color)}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-gray-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex min-w-28 flex-col items-start gap-1.5">
+                  <td className="whitespace-nowrap px-4 py-2.5">
+                    <div className="flex items-center gap-1.5">
                       <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
                         prod.isActive === false
                           ? "bg-gray-100 text-gray-700"
@@ -1435,55 +1559,25 @@ export default function ProductsAdmin() {
                           ? "bg-red-100 text-red-800"
                           : "bg-blue-100 text-blue-800"
                       }`}>
-                        {prod.stock === false ? "نفد المخزون" : "متوفر"}
+                        {prod.stock === false ? "غير متوفر" : "متوفر"}
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 last:pl-6">
-                    <div className="flex min-w-56 flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProductFlag(prod, "isActive")}
-                        className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
-                          prod.isActive === false
-                            ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
-                            : "bg-amber-100 text-amber-900 hover:bg-amber-200"
-                        }`}
-                      >
-                        {prod.isActive === false ? "تفعيل" : "تعطيل"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProductFlag(prod, "stock")}
-                        className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
-                          prod.stock === false
-                            ? "bg-blue-100 text-blue-900 hover:bg-blue-200"
-                            : "bg-red-100 text-red-900 hover:bg-red-200"
-                        }`}
-                      >
-                        {prod.stock === false ? "إعادة التوفر" : "نفد المخزون"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(prod)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-yellow-100 px-2.5 py-1.5 text-xs font-medium text-yellow-900 transition hover:bg-yellow-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-                      >
-                        <Edit size={13} aria-hidden="true" /> تعديل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(prod._id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-2.5 py-1.5 text-xs font-medium text-red-900 transition hover:bg-red-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
-                      >
-                        <Trash2 size={13} aria-hidden="true" /> حذف
-                      </button>
+                  <td className="px-4 py-2.5 last:pl-6">
+                    <div className="flex justify-center">
+                      <ProductActionsMenu
+                        product={prod}
+                        onToggleProductFlag={handleToggleProductFlag}
+                        onEdit={handleEdit}
+                        onDelete={handleDelete}
+                      />
                     </div>
                   </td>
                 </tr>
               ))}
               {products.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-6 py-14 text-center">
+                  <td colSpan={5} className="px-6 py-14 text-center">
                     <p className="font-semibold text-gray-700">لا توجد منتجات حالياً</p>
                     <p className="mt-1 text-sm text-gray-500">أضف منتجاً جديداً لعرضه في هذه القائمة.</p>
                   </td>
