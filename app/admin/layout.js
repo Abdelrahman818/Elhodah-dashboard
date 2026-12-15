@@ -186,7 +186,7 @@ export default function AdminLayout({ children }) {
 
         <div className="admin-sidebar-bottom">
           <a
-            href="https://elhdoah.shop"
+            href="https://elhodah.shop"
             target="_blank"
             rel="noreferrer"
             className="admin-shop-link"

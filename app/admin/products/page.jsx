@@ -84,10 +84,7 @@ function isValidPrice(value) {
 }
 
 function getProductShowcaseUrl(productId) {
-  const storefrontUrl = (
-    process.env.NEXT_PUBLIC_SITE_URL || "https://elhdoah.shop"
-  ).replace(/\/+$/, "");
-  return `${storefrontUrl}/shop/item/${encodeURIComponent(String(productId))}`;
+  return `https://elhodah.shop/shop/item/${encodeURIComponent(String(productId))}`;
 }
 
 function ProductActionsMenu({
@@ -137,14 +134,25 @@ function ProductActionsMenu({
     }
 
     const bounds = event.currentTarget.getBoundingClientRect();
-    const menuHeight = 220;
+    const menuWidth = Math.min(208, window.innerWidth - 16);
+    const menuHeight = Math.min(220, window.innerHeight - 16);
     const below = bounds.bottom + 4;
-    const top = below + menuHeight <= window.innerHeight
+    const preferredTop = below + menuHeight <= window.innerHeight - 8
       ? below
-      : Math.max(8, bounds.top - menuHeight - 4);
+      : bounds.top - menuHeight - 4;
+    const top = Math.min(
+      Math.max(8, preferredTop),
+      window.innerHeight - menuHeight - 8,
+    );
+    const right = Math.min(
+      Math.max(8, window.innerWidth - bounds.right),
+      window.innerWidth - menuWidth - 8,
+    );
     setMenuPosition({
       top,
-      right: Math.max(8, window.innerWidth - bounds.right),
+      right,
+      width: menuWidth,
+      maxHeight: menuHeight,
     });
   };
 
@@ -171,8 +179,13 @@ function ProductActionsMenu({
           ref={menuRef}
           role="menu"
           aria-label={`إجراءات ${product.title}`}
-          className="fixed z-[100] w-52 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl"
-          style={{ top: menuPosition.top, right: menuPosition.right }}
+          className="fixed z-[100] overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl"
+          style={{
+            top: menuPosition.top,
+            right: menuPosition.right,
+            width: menuPosition.width,
+            maxHeight: menuPosition.maxHeight,
+          }}
         >
           <a
             href={getProductShowcaseUrl(product._id)}
@@ -1477,7 +1490,7 @@ export default function ProductsAdmin() {
               قائمة المنتجات
             </h2>
             <p className="mt-1 text-sm text-gray-500">
-              اضغط على صف المنتج لعرضه في المتجر، أو افتح قائمة الإجراءات.
+              اضغط على صف المنتج لتعديله، أو افتح قائمة الإجراءات لعرضه في المتجر.
             </p>
           </div>
           <span className="rounded-full bg-gray-100 px-3 py-1 text-sm font-semibold text-gray-700">
@@ -1507,7 +1520,7 @@ export default function ProductsAdmin() {
                   key={prod._id}
                   onClick={(event) => {
                     if (event.target.closest("button, a")) return;
-                    window.location.assign(getProductShowcaseUrl(prod._id));
+                    handleEdit(prod);
                   }}
                   className="cursor-pointer transition-colors odd:bg-white even:bg-gray-50/60 hover:bg-emerald-50/60"
                 >
@@ -1526,13 +1539,9 @@ export default function ProductsAdmin() {
                     )}
                   </td>
                   <th scope="row" className="max-w-72 px-4 py-2.5 font-semibold text-gray-900">
-                    <a
-                      href={getProductShowcaseUrl(prod._id)}
-                      className="block truncate rounded-sm hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
-                      title={prod.title}
-                    >
+                    <span className="block truncate" title={prod.title}>
                       {prod.title}
-                    </a>
+                    </span>
                     <span className="mt-0.5 block truncate text-xs font-normal text-gray-500">
                       {prod.category || "بدون تصنيف"}
                     </span>
