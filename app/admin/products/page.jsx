@@ -18,6 +18,126 @@ import {
 } from "@/lib/productColors.mjs";
 import { useConfirmation } from "@/components/ConfirmationDialog";
 
+function getSizes(value) {
+  return [...new Set(
+    String(value || "")
+      .split(",")
+      .map((size) => size.trim())
+      .filter(Boolean),
+  )];
+}
+
+function updateSizeOptions(product, sizesValue) {
+  const sizes = getSizes(sizesValue);
+  const sizePrices = Object.fromEntries(
+    sizes.map((size) => [
+      size,
+      product.sizePrices?.[size] ?? product.price ?? "",
+    ]),
+  );
+  const defaultSize = sizes.length === 1
+    ? sizes[0]
+    : sizes.includes(product.defaultSize)
+      ? product.defaultSize
+      : "";
+  return { sizes: sizesValue, sizePrices, defaultSize };
+}
+
+function getSizePriceMap(product) {
+  if (Array.isArray(product.sizePrices) && product.sizePrices.length > 0) {
+    return Object.fromEntries(
+      product.sizePrices.map(({ size, price }) => [size, String(price)]),
+    );
+  }
+  return Object.fromEntries(
+    (Array.isArray(product.size) ? product.size : []).map((size) => [
+      size,
+      String(product.salePrice ?? product.price ?? ""),
+    ]),
+  );
+}
+
+function getDefaultPrice(product) {
+  const sizes = getSizes(product.sizes);
+  if (!sizes.length) return product.price;
+  const sizePrices = product.sizePrices || {};
+  return sizePrices[product.defaultSize] ?? product.price;
+}
+
+function isValidPrice(value) {
+  return String(value ?? "").trim() !== "" &&
+    Number.isFinite(Number(value)) &&
+    Number(value) >= 0;
+}
+
+function SizePriceFields({
+  sizesValue,
+  sizePrices,
+  defaultSize,
+  onSizesChange,
+  onPriceChange,
+  onDefaultChange,
+}) {
+  const sizes = getSizes(sizesValue);
+
+  return (
+    <div className="md:col-span-2 space-y-3">
+      <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
+        المقاسات (مفصولة بفاصلة)
+        <input
+          type="text"
+          value={sizesValue || ""}
+          onChange={(event) => onSizesChange(event.target.value)}
+          placeholder="مثال: مفرد، مزدوج، كينج"
+          className="rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+        />
+      </label>
+      {sizes.length > 0 && (
+        <fieldset className="rounded-lg border border-gray-200 p-3">
+          <legend className="px-1 text-sm font-semibold text-gray-700">
+            سعر كل مقاس — حدّد المقاس الافتراضي
+          </legend>
+          <div className="space-y-2">
+            {sizes.map((size) => (
+              <div key={size} className="flex flex-wrap items-center gap-3">
+                <label className="flex min-w-32 flex-1 items-center gap-2 text-sm text-gray-700">
+                  <input
+                    type="radio"
+                    name={`default-size-${sizesValue}`}
+                    value={size}
+                    checked={defaultSize === size}
+                    onChange={() => onDefaultChange(size)}
+                    aria-label={`المقاس الافتراضي ${size}`}
+                    className="accent-emerald-700"
+                  />
+                  {size}
+                </label>
+                <label className="flex items-center gap-2 text-sm text-gray-600">
+                  <span className="sr-only">سعر مقاس {size}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={sizePrices?.[size] ?? ""}
+                    onChange={(event) => onPriceChange(size, event.target.value)}
+                    aria-label={`سعر مقاس ${size}`}
+                    className="w-36 rounded-md border border-gray-300 px-3 py-2 text-gray-900"
+                  />
+                  جنيه
+                </label>
+              </div>
+            ))}
+          </div>
+          {sizes.length > 1 && !defaultSize && (
+            <p className="mt-2 text-xs text-amber-700">اختر المقاس الافتراضي لعرض سعره في بطاقات المنتجات.</p>
+          )}
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
 function ColorPalette({ colors, onChange, label, compact = false }) {
   const [customColors, setCustomColors] = useState(() =>
     normalizeProductColors(colors).filter(parseCustomProductColor),
@@ -156,6 +276,8 @@ export default function ProductsAdmin() {
     category: "",
     desc: "",
     sizes: "",
+    sizePrices: {},
+    defaultSize: "",
     colors: [],
     isFeatured: false,
   });
@@ -341,24 +463,36 @@ export default function ProductsAdmin() {
 
   // Add Product
   const handleAdd = async () => {
-    if (!newProduct.title || !newProduct.price || !newProduct.category) {
-      toast.error("Please fill in all required fields");
+    const sizesArray = getSizes(newProduct.sizes);
+    const defaultPrice = getDefaultPrice(newProduct);
+    if (
+      !newProduct.title.trim() ||
+      !newProduct.category ||
+      (sizesArray.length
+        ? !newProduct.defaultSize ||
+          sizesArray.some((size) => !isValidPrice(newProduct.sizePrices[size]))
+        : !isValidPrice(newProduct.price))
+    ) {
+      toast.error("يرجى إدخال بيانات المنتج وسعر صالح لكل مقاس واختيار المقاس الافتراضي");
       return;
     }
 
     try {
       const formData = new FormData();
       formData.append("title", newProduct.title);
-      formData.append("price", newProduct.price);
+      formData.append("price", defaultPrice);
       formData.append("category", newProduct.category);
       formData.append("desc", newProduct.desc || "");
       formData.append("isFeatured", newProduct.isFeatured);
 
       // Handle arrays for sizes and colors
-      const sizesArray = newProduct.sizes ? newProduct.sizes.split(",").map(s => s.trim()) : [];
       const colorsArray = normalizeProductColors(newProduct.colors);
 
       formData.append("sizes", JSON.stringify(sizesArray));
+      formData.append("sizePrices", JSON.stringify(
+        sizesArray.map((size) => ({ size, price: Number(newProduct.sizePrices[size]) })),
+      ));
+      formData.append("defaultSize", newProduct.defaultSize);
       formData.append("colors", JSON.stringify(colorsArray));
 
       newImages.forEach((image) => {
@@ -380,6 +514,8 @@ export default function ProductsAdmin() {
           category: "",
           desc: "",
           sizes: "",
+          sizePrices: {},
+          defaultSize: "",
           colors: [],
           isFeatured: false,
         });
@@ -406,6 +542,8 @@ export default function ProductsAdmin() {
     setEditingProduct({
       ...product,
       sizes: Array.isArray(product.size) ? product.size.join(", ") : product.size,
+      sizePrices: getSizePriceMap(product),
+      defaultSize: product.defaultSize || product.size?.[0] || "",
       colors: normalizeProductColors(product.colors),
     });
     setEditingImages([]);
@@ -433,24 +571,35 @@ export default function ProductsAdmin() {
   // Update Product
   const handleUpdate = async () => {
     if (!editingProduct || isUpdating) return;
-    if (!editingProduct.title?.trim() || !editingProduct.price || !editingProduct.category) {
-      toast.error("يرجى إدخال اسم المنتج والسعر والتصنيف");
+    const sizesArray = getSizes(editingProduct.sizes);
+    if (
+      !editingProduct.title?.trim() ||
+      !editingProduct.category ||
+      (sizesArray.length
+        ? !editingProduct.defaultSize ||
+          sizesArray.some((size) => !isValidPrice(editingProduct.sizePrices[size]))
+        : !isValidPrice(editingProduct.price))
+    ) {
+      toast.error("يرجى إدخال اسم المنتج والتصنيف وسعر صالح لكل مقاس واختيار المقاس الافتراضي");
       return;
     }
     setIsUpdating(true);
     try {
       const formData = new FormData();
       formData.append("title", editingProduct.title);
-      formData.append("price", editingProduct.price);
+      formData.append("price", getDefaultPrice(editingProduct));
       formData.append("category", editingProduct.category);
       formData.append("desc", editingProduct.desc || "");
       formData.append("isFeatured", editingProduct.isFeatured);
 
       // Handle arrays for sizes and colors
-      const sizesArray = editingProduct.sizes ? editingProduct.sizes.split(",").map(s => s.trim()) : [];
       const colorsArray = normalizeProductColors(editingProduct.colors);
 
       formData.append("sizes", JSON.stringify(sizesArray));
+      formData.append("sizePrices", JSON.stringify(
+        sizesArray.map((size) => ({ size, price: Number(editingProduct.sizePrices[size]) })),
+      ));
+      formData.append("defaultSize", editingProduct.defaultSize);
       formData.append("colors", JSON.stringify(colorsArray));
 
       if (replacementImage) {
@@ -596,13 +745,19 @@ export default function ProductsAdmin() {
             value={newProduct.title}
             onChange={(e) => setNewProduct({ ...newProduct, title: e.target.value })}
           />
-          <input
-            type="number"
-            placeholder="السعر"
-            className="border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            value={newProduct.price}
-            onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })}
-          />
+          {getSizes(newProduct.sizes).length === 0 && (
+            <label className="flex flex-col gap-1 text-sm text-gray-700">
+              السعر
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={newProduct.price}
+                onChange={(event) => setNewProduct({ ...newProduct, price: event.target.value })}
+                className="rounded-lg border border-gray-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </label>
+          )}
           <select
             className="border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             value={newProduct.category}
@@ -613,12 +768,24 @@ export default function ProductsAdmin() {
               <option key={cat._id} value={cat.name}>{cat.name}</option>
             ))}
           </select>
-          <input
-            type="text"
-            placeholder="المقاسات (مفصولة بفاصلة)"
-            className="border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            value={newProduct.sizes}
-            onChange={(e) => setNewProduct({ ...newProduct, sizes: e.target.value })}
+          <SizePriceFields
+            sizesValue={newProduct.sizes}
+            sizePrices={newProduct.sizePrices}
+            defaultSize={newProduct.defaultSize}
+            onSizesChange={(sizes) => setNewProduct((current) => ({
+              ...current,
+              ...updateSizeOptions(current, sizes),
+            }))}
+            onPriceChange={(size, price) => setNewProduct((current) => ({
+              ...current,
+              sizePrices: { ...current.sizePrices, [size]: price },
+              ...(current.defaultSize === size ? { price } : {}),
+            }))}
+            onDefaultChange={(defaultSize) => setNewProduct((current) => ({
+              ...current,
+              defaultSize,
+              price: current.sizePrices[defaultSize] ?? current.price,
+            }))}
           />
           <ColorPalette
             label="الألوان المتاحة"
@@ -783,8 +950,8 @@ export default function ProductsAdmin() {
                       {editingProduct.desc || "أضف وصفاً ليساعد العميل على معرفة تفاصيل المنتج."}
                     </p>
                     <p className="text-xl font-bold text-emerald-800">
-                      {(editingProduct.salePrice ?? editingProduct.price)
-                        ? `${editingProduct.salePrice ?? editingProduct.price} جنيه`
+                      {getDefaultPrice(editingProduct)
+                        ? `${getDefaultPrice(editingProduct)} جنيه`
                         : "السعر"}
                     </p>
                     {editingProduct.sizes && (
@@ -845,21 +1012,22 @@ export default function ProductsAdmin() {
                         className="rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
                       />
                     </label>
-                    <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
-                      السعر
-                      <div className="relative">
-                        <input
-                          type="number"
-                          required
-                          min="0"
-                          step="0.01"
-                          value={editingProduct.price}
-                          onChange={(event) => setEditingProduct({ ...editingProduct, price: event.target.value })}
-                          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 pl-14 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
-                        />
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500">جنيه</span>
-                      </div>
-                    </label>
+                    {getSizes(editingProduct.sizes).length === 0 && (
+                      <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
+                        السعر
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={editingProduct.price}
+                            onChange={(event) => setEditingProduct({ ...editingProduct, price: event.target.value })}
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2.5 pl-14 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+                          />
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500">جنيه</span>
+                        </div>
+                      </label>
+                    )}
                     <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
                       التصنيف
                       <select
@@ -874,16 +1042,25 @@ export default function ProductsAdmin() {
                         ))}
                       </select>
                     </label>
-                    <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
-                      المقاسات
-                      <input
-                        type="text"
-                        value={editingProduct.sizes || ""}
-                        onChange={(event) => setEditingProduct({ ...editingProduct, sizes: event.target.value })}
-                        placeholder="مثال: مفرد، مزدوج، كينج"
-                        className="rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
-                      />
-                    </label>
+                    <SizePriceFields
+                      sizesValue={editingProduct.sizes || ""}
+                      sizePrices={editingProduct.sizePrices}
+                      defaultSize={editingProduct.defaultSize}
+                      onSizesChange={(sizes) => setEditingProduct((current) => ({
+                        ...current,
+                        ...updateSizeOptions(current, sizes),
+                      }))}
+                      onPriceChange={(size, price) => setEditingProduct((current) => ({
+                        ...current,
+                        sizePrices: { ...current.sizePrices, [size]: price },
+                        ...(current.defaultSize === size ? { price } : {}),
+                      }))}
+                      onDefaultChange={(defaultSize) => setEditingProduct((current) => ({
+                        ...current,
+                        defaultSize,
+                        price: current.sizePrices[defaultSize] ?? current.price,
+                      }))}
+                    />
                     <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700 sm:col-span-2">
                       وصف المنتج
                       <textarea
